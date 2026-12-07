@@ -19,6 +19,10 @@
 -- Table structure for table `cliente`
 --
 
+-- Tabela responsavel por armazenar os dados dos clientes.
+-- Cada cliente possui um identificador unico, nome e cidade.
+-- O identificador eh a chave primaria e eh incrementado automaticamente.
+
 DROP TABLE IF EXISTS `cliente`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
