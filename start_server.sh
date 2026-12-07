@@ -65,3 +65,4 @@ echo ""
 
 cd server
 python3 server.py -p $PORT --host 0.0.0.0 --db-host $DB_HOST -u $DB_USER -P $DB_PASS -d $DB_NAME
+# Revisado por: Bruno
