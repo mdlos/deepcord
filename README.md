@@ -20,9 +20,10 @@
 ## 🔧 Funcionalidades Implementadas:
 
 
-## 👥 Contribuições:
+## 👥 Contribuições:=
 
 - Marcio: Responsável pela criação da branch "main.c" e inicialização do código.
+- Bruno: Revisão e comentários no código
 
 ## 💻 Desenvolvedores
  
