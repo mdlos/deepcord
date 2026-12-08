@@ -19,6 +19,9 @@
 -- Table structure for table `messages`
 --
 
+-- Tabela responsavel por armazenar os dados das mensagens.
+-- cada mensagem possui data, hora, flag de lido, tipo da mensagem (texto, file, imagem, video, audio ou localizacao), nome da sala, remetente e destinatario.
+
 DROP TABLE IF EXISTS `messages`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
