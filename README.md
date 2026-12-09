@@ -212,7 +212,7 @@ Dentro de qualquer sala de chat, utilize:
   <tr>
     <td align="center">
       <img src="https://avatars.githubusercontent.com/u/72825281?v=4" width="100px;" alt="Marcio Fonseca"/><br />
-      <sub><b>Marcio Fonseca</b></sub><br />👨‍💻
+      <sub><b>Marcio Fonseca</b></sub><br />
     </td>
     <td align="center">
       <img src="https://avatars.githubusercontent.com/u/191687774?v=4" width="100px;" alt="Alessandro Brito"/><br />
