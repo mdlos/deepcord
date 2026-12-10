@@ -845,7 +845,7 @@ class ChatServer:
         logger.info(f"=== CONEXÃO: {username} ===")
 
         if username not in self.users:
-            await ws.close(1008, "Usuário desconhecido")
+            await ws.close(code=1008, message="Usuário desconhecido".encode("utf-8"))
             return ws
 
         self.clients[username] = ws

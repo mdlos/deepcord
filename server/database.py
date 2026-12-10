@@ -12,12 +12,32 @@ import mysql.connector
 from mysql.connector import Error
 import hashlib
 import logging
+from datetime import time as dt_time, timedelta
 from typing import Dict, List, Optional
 import time
 import random
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _format_event_time(val) -> str:
+    if val is None or val == '':
+        return ''
+    if isinstance(val, timedelta):
+        total_seconds = int(val.total_seconds())
+        hours, remainder = divmod(total_seconds, 3600)
+        minutes = remainder // 60
+        return f"{hours:02d}:{minutes:02d}"
+    if isinstance(val, dt_time):
+        return val.strftime('%H:%M')
+    text = str(val).strip()
+    if not text:
+        return ''
+    parts = text.split(':')
+    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+        return f"{int(parts[0]):02d}:{int(parts[1]):02d}"
+    return text[:5]
 
 
 class Database:
@@ -742,11 +762,11 @@ class Database:
                 "SELECT id, from_user, message, timestamp, file_path, file_name, "
                 "file_size, message_type "
                 "FROM messages WHERE room_name = %s "
-                "ORDER BY timestamp ASC LIMIT %s",
+                "ORDER BY id DESC LIMIT %s",
                 (room_name, limit)
             )
             messages = []
-            for row in self.cursor.fetchall():
+            for row in reversed(self.cursor.fetchall()):
                 mtype = row['message_type'] or 'text'
                 msg = {
                     'id': str(row['id']),
@@ -764,6 +784,29 @@ class Database:
             return messages
         except Error as e:
             logger.error(f"Erro ao buscar mensagens: {e}")
+            return []
+
+    def get_private_messages(self, user_a: str, user_b: str, limit: int = 100) -> List[Dict]:
+        try:
+            self.cursor.execute(
+                "SELECT id, from_user, to_user, message, timestamp FROM messages "
+                "WHERE room_name IS NULL AND ((from_user = %s AND to_user = %s) "
+                "OR (from_user = %s AND to_user = %s)) ORDER BY id DESC LIMIT %s",
+                (user_a, user_b, user_b, user_a, limit)
+            )
+            messages = []
+            for row in reversed(self.cursor.fetchall()):
+                messages.append({
+                    'id': str(row['id']),
+                    'type': 'private',
+                    'from': row['from_user'],
+                    'to': row['to_user'],
+                    'content': row['message'] or '',
+                    'timestamp': row['timestamp'].strftime('%H:%M:%S') if row['timestamp'] else ''
+                })
+            return messages
+        except Error as e:
+            logger.error(f"Erro ao buscar mensagens privadas: {e}")
             return []
 
     def get_message_by_id(self, msg_id: int) -> Optional[Dict]:
@@ -851,7 +894,7 @@ class Database:
                     'id': row['id'],
                     'title': row['title'],
                     'date': row['event_date'].strftime('%Y-%m-%d') if row['event_date'] else '',
-                    'time': str(row['event_time'])[:5] if row['event_time'] else '',
+                    'time': _format_event_time(row['event_time']),
                     'discipline': row['discipline'] or '',
                     'description': row['description'] or '',
                     'reminder': int(row['reminder'] or 0),

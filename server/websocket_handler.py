@@ -31,7 +31,7 @@ class WebSocketHandler:
         
         if not username:
             logger.warning("Username não fornecido")
-            await websocket.close(1008, "Username não fornecido")
+            await websocket.close(code=1008, message="Username não fornecido".encode("utf-8"))
             return
         
         # Registrar cliente
@@ -40,7 +40,7 @@ class WebSocketHandler:
         
         try:
             # Enviar mensagem de boas-vindas
-            await websocket.send(json.dumps({
+            await websocket.send_str(json.dumps({
                 "type": "system",
                 "content": f"Bem-vindo {username}!"
             }))
@@ -92,8 +92,8 @@ class WebSocketHandler:
         
         for user, ws in self.user_sockets.items():
             try:
-                await ws.send(data)
-            except:
+                await ws.send_str(data)
+            except Exception:
                 disconnected.append(user)
         
         for user in disconnected:
@@ -112,6 +112,6 @@ class WebSocketHandler:
         }
         
         try:
-            await self.user_sockets[to_user].send(json.dumps(msg))
-        except:
+            await self.user_sockets[to_user].send_str(json.dumps(msg))
+        except Exception:
             pass

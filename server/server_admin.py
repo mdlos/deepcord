@@ -873,7 +873,7 @@ class ChatServer:
         if not username or username == 'anonimo':
             logger.warning("🔌 5. Username inválido — fechando")
             try:
-                await ws.close(1008, "Username obrigatório")
+                await ws.close(code=1008, message="Username obrigatório".encode("utf-8"))
             except Exception:
                 pass
             return ws
@@ -883,14 +883,14 @@ class ChatServer:
             logger.info(f"🔌 5. Usuário '{username}' existe? {existe}")
             if not existe:
                 try:
-                    await ws.close(1008, "Usuário desconhecido")
+                    await ws.close(code=1008, message="Usuário desconhecido".encode("utf-8"))
                 except Exception:
                     pass
                 return ws
         except Exception as e:
             logger.error(f"🔌 5. ERRO ao verificar usuário: {e}", exc_info=True)
             try:
-                await ws.close(1011, "Erro interno")
+                await ws.close(code=1011, message=b"Erro interno")
             except Exception:
                 pass
             return ws
@@ -904,7 +904,7 @@ class ChatServer:
             old_ws = self.clients[username]
             logger.warning(f"🔌 6.1. ATENÇÃO: '{username}' já estava conectado. Fechando conexão antiga.")
             try:
-                await old_ws.close(1000, "Nova conexão aberta em outro dispositivo")
+                await old_ws.close(code=1000, message="Nova conexão aberta em outro dispositivo".encode("utf-8"))
             except Exception as e:
                 logger.warning(f"🔌 6.1. Erro ao fechar conexão antiga: {e}")
 
