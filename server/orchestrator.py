@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 
 class Orchestrator:
+    ALLOWED_SPECIALISTS = {"phi3", "llava-phi3", "qwen2.5-coder"}
+
     def __init__(self, ollama_host: str, model: str = "refinedneuro/refinedtoolcallv5-3b",
                  knowledge_base: str = "conhecimento"):
         self.ollama_host = ollama_host.rstrip('/')
@@ -268,19 +270,28 @@ class Orchestrator:
         ]
 
     async def _ferramenta_buscar_arquivos(self, pasta: str, query: str) -> str:
-        """Busca em .md, .pdf, .txt e imagens."""
-        pasta = (pasta or '').strip().strip('/').strip('\\')
-        if not pasta or '..' in pasta:
-            pasta = 'conhecimento'
+        """Busca em .md, .pdf, .txt e imagens dentro da base de conhecimento."""
+        base = self.knowledge_base.resolve()
+        pasta_clean = (pasta or '').strip()
 
-        candidates = [
-            self.knowledge_base / pasta,
-            Path(pasta),
-        ]
-        pasta_path = next((p for p in candidates if p.exists() and p.is_dir()), None)
-
-        if not pasta_path:
-            return f"A pasta '{pasta}' não foi encontrada."
+        if not pasta_clean or pasta_clean in ('conhecimento', 'conhecimento/'):
+            pasta_path = base
+        else:
+            pasta_rel = Path(pasta_clean)
+            if (
+                '\\' in pasta_clean
+                or '..' in pasta_rel.parts
+                or pasta_rel.is_absolute()
+                or pasta_rel.drive
+                or pasta_clean in ('.', './')
+            ):
+                return "Acesso negado: pasta inválida ou fora da base de conhecimento."
+            candidate = (base / pasta_rel).resolve()
+            if not candidate.is_relative_to(base):
+                return "Acesso negado: pasta fora da base de conhecimento."
+            if not candidate.exists() or not candidate.is_dir():
+                return f"Acesso negado ou pasta '{pasta_clean}' não encontrada na base de conhecimento."
+            pasta_path = candidate
 
         logger.info(f"📂 Buscando em: {pasta_path}")
 
@@ -305,7 +316,7 @@ class Orchestrator:
                 resultados.append(f"--- 📄 {arquivo.name} ---\n{trecho}")
 
         if not resultados:
-            return f"Nenhum resultado encontrado para '{query}' na pasta '{pasta}'."
+            return f"Nenhum resultado encontrado para '{query}' na pasta '{pasta_clean or 'conhecimento'}'."
 
         return "\n\n".join(resultados[:3])
 
@@ -352,6 +363,8 @@ class Orchestrator:
         return ""
 
     async def _ferramenta_consultar_especialista(self, agente: str, pergunta: str) -> str:
+        if agente not in self.ALLOWED_SPECIALISTS:
+            return f"Especialista '{agente}' não permitido."
         logger.info(f"🤖 Consultando especialista: {agente}")
         payload = {
             "model": agente,

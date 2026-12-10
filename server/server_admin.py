@@ -22,6 +22,26 @@ logger = logging.getLogger(__name__)
 
 
 class ChatServer:
+    ALLOWED_UPLOAD_EXTENSIONS = {
+        '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.txt', '.md', '.csv',
+        '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip',
+        '.mp3', '.wav', '.m4a', '.ogg', '.mp4', '.webm', '.mov'
+    }
+    MAX_WS_UPLOAD_BYTES = 25 * 1024 * 1024
+
+    @staticmethod
+    def _safe_resolve_under(base_dir: Path, rel_path: str):
+        if not rel_path or '\x00' in rel_path or '\\' in rel_path or rel_path.startswith('/'):
+            return None
+        rel = Path(rel_path)
+        if rel.is_absolute() or rel.drive or '..' in rel.parts:
+            return None
+        base = base_dir.resolve()
+        target = (base / rel).resolve()
+        if not target.is_relative_to(base) or not target.is_file():
+            return None
+        return target
+
     def __init__(self):
         # WebSocket ativos (em memória — não podem ir para o BD)
         self.clients = {}
@@ -386,26 +406,40 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             rel_path = request.match_info.get('path', '')
-
-            # Segurança: bloqueia path traversal
-            if not rel_path or '..' in rel_path:
+            if not rel_path:
                 return web.Response(status=400, text='Caminho inválido')
 
-            base_path = Path('conhecimento').resolve()
-            file_path = (base_path / rel_path).resolve()
-
-            # Garante que o arquivo está dentro de conhecimento/
-            if not str(file_path).startswith(str(base_path)):
+            rel = Path(rel_path)
+            if (
+                '\x00' in rel_path
+                or '\\' in rel_path
+                or rel_path.startswith('/')
+                or rel.is_absolute()
+                or rel.drive
+                or '..' in rel.parts
+            ):
                 return web.Response(status=403, text='Acesso negado')
 
-            if not file_path.exists() or not file_path.is_file():
+            base_path = Path('conhecimento')
+            base_resolved = base_path.resolve()
+            candidate = (base_resolved / rel).resolve()
+            if not candidate.is_relative_to(base_resolved):
+                return web.Response(status=403, text='Acesso negado')
+
+            target = self._safe_resolve_under(base_path, rel_path)
+            if target is None:
                 return web.Response(status=404, text='Arquivo não encontrado')
 
-            # Define Content-Type e força download quando for seguro
-            return web.FileResponse(file_path)
+            return web.FileResponse(
+                target,
+                headers={
+                    'Content-Disposition': f'attachment; filename="{target.name}"',
+                    'X-Content-Type-Options': 'nosniff'
+                }
+            )
         except Exception as e:
             logger.error(f"Erro ao servir material: {e}")
-            return web.Response(status=500, text=str(e))
+            return web.Response(status=500, text='Erro interno ao servir arquivo')
 
     async def handle_get_folders(self, request):
         """Lista pastas da base de conhecimento disponíveis para o orquestrador."""
@@ -432,13 +466,14 @@ class ChatServer:
             logger.error(f"Erro ao listar pastas: {e}")
             return web.json_response({'success': False, 'folders': [], 'message': str(e)})
 
-    async def call_ollama(self, prompt, system_prompt=""):
+    async def call_ollama(self, prompt, system_prompt="", model=None):
         if not self.ollama_available:
             return None
         try:
+            selected_model = model or self.ollama_model
             async with aiohttp.ClientSession() as session:
                 payload = {
-                    "model": self.ollama_model,
+                    "model": selected_model,
                     "prompt": prompt,
                     "stream": False,
                     "options": {"temperature": 0.7, "top_p": 0.9, "num_predict": 500}
@@ -768,17 +803,28 @@ class ChatServer:
         if not username:
             return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         filename = request.match_info.get('filename', '')
-        filepath = Path('uploads') / filename
-        if filepath.exists():
-            return web.FileResponse(filepath)
-        return web.Response(status=404)
+        if '/' in filename:
+            return web.Response(status=404)
+        target = self._safe_resolve_under(Path('uploads'), filename)
+        if target is None:
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={
+                'Content-Disposition': f'attachment; filename="{target.name}"',
+                'X-Content-Type-Options': 'nosniff',
+                'Content-Security-Policy': 'sandbox'
+            }
+        )
 
     async def handle_static(self, request):
-        path = request.match_info.get('path', '')
-        file_path = Path('public') / path
-        if file_path.exists():
-            return web.FileResponse(file_path)
-        return web.Response(status=404)
+        rel_path = request.match_info.get('path', '')
+        target = self._safe_resolve_under(Path('public'), rel_path)
+        if target is None:
+            return web.Response(status=404)
+        if target.suffix.lower() == '.py':
+            return web.Response(status=403, text='Acesso negado')
+        return web.FileResponse(target)
 
     async def handle_status(self, request):
         return web.json_response({
@@ -1382,9 +1428,10 @@ class ChatServer:
                 return
             if row['file_path']:
                 try:
-                    disk = row['file_path'].lstrip('/')
-                    if os.path.exists(disk):
-                        os.remove(disk)
+                    uploads_base = Path('uploads').resolve()
+                    disk_path = Path(row['file_path'].lstrip('/')).resolve()
+                    if disk_path.is_relative_to(uploads_base) and disk_path.is_file():
+                        os.remove(disk_path)
                 except Exception as e:
                     logger.error(f"Erro ao apagar arquivo: {e}")
             room_name = row['room_name'] or 'geral'
@@ -1446,11 +1493,9 @@ class ChatServer:
 
         elif msg_type == 'ai_request':
             prompt = data.get('prompt', '')
-            model = data.get('model', self.ollama_model)
-            if model != self.ollama_model:
-                self.ollama_model = model
+            model = data.get('model') or None
             if prompt:
-                await self.handle_ai_request(username, prompt, room)
+                await self.handle_ai_request(username, prompt, room, model=model)
 
         # ============================================
         # LISTAS
@@ -1716,31 +1761,51 @@ class ChatServer:
             await self.send_error(username, 'Você não é membro desta sala')
             return
 
-        unique_name = f"{uuid.uuid4().hex[:8]}_{filename}"
-        disk_path = f"uploads/{unique_name}"
-        web_path = f"/uploads/{unique_name}"
+        safe_display = Path(filename.replace('\\', '/')).name
+        ext = Path(safe_display).suffix.lower()
+        if not safe_display or ext not in self.ALLOWED_UPLOAD_EXTENSIONS:
+            await self.send_error(username, 'Tipo de arquivo não permitido')
+            return
 
         if file_data.startswith('data:'):
             file_data = file_data.split(',', 1)[1]
 
         try:
-            with open(disk_path, 'wb') as f:
-                f.write(base64.b64decode(file_data))
-            size = os.path.getsize(disk_path)
+            raw_bytes = base64.b64decode(file_data, validate=True)
+        except Exception:
+            try:
+                raw_bytes = base64.b64decode(file_data)
+            except Exception:
+                await self.send_error(username, 'Dados de arquivo inválidos')
+                return
 
-            ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
-            if ext in ('jpg', 'jpeg', 'png', 'gif', 'webp'):
+        if len(raw_bytes) > self.MAX_WS_UPLOAD_BYTES:
+            await self.send_error(username, 'Arquivo excede o limite permitido (25MB)')
+            return
+
+        uploads_dir = Path('uploads')
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        unique_name = f"{uuid.uuid4().hex}{ext}"
+        disk_path = uploads_dir / unique_name
+        web_path = f"/uploads/{unique_name}"
+
+        try:
+            with open(disk_path, 'wb') as f:
+                f.write(raw_bytes)
+            size = len(raw_bytes)
+
+            if ext in ('.jpg', '.jpeg', '.png', '.gif', '.webp'):
                 mtype = 'image'
-            elif ext in ('mp4', 'webm', 'mov'):
+            elif ext in ('.mp4', '.webm', '.mov'):
                 mtype = 'video'
-            elif ext in ('mp3', 'wav', 'ogg'):
+            elif ext in ('.mp3', '.wav', '.m4a', '.ogg'):
                 mtype = 'audio'
             else:
                 mtype = 'file'
 
             msg_id = self.db.save_message(
-                username, None, room, filename,
-                file_path=web_path, file_name=filename,
+                username, None, room, safe_display,
+                file_path=web_path, file_name=safe_display,
                 file_size=size, mime_type='application/octet-stream',
                 message_type=mtype
             )
@@ -1752,14 +1817,14 @@ class ChatServer:
                 'id': str(msg_id),
                 'type': 'file',
                 'from': username,
-                'file_name': filename,
+                'file_name': safe_display,
                 'file_path': web_path,
                 'file_size': size,
                 'timestamp': datetime.now().strftime('%H:%M:%S'),
                 'room': room
             }
             await self.broadcast(msg, room)
-            logger.info(f"📎 Arquivo enviado: {filename} por {username}")
+            logger.info(f"📎 Arquivo enviado: {safe_display} por {username}")
         except Exception as e:
             logger.error(f"Erro ao salvar arquivo: {e}")
             await self.send_error(username, 'Erro ao enviar arquivo')
@@ -1767,12 +1832,12 @@ class ChatServer:
     # ============================================
     # IA DIRETA
     # ============================================
-    async def handle_ai_request(self, username, prompt, room):
+    async def handle_ai_request(self, username, prompt, room, model=None):
         logger.info(f"🤖 IA request de {username}: {prompt[:80]}")
         await self.broadcast({'type': 'typing', 'from': self.ai_username, 'is_typing': True}, room)
 
         system = 'Você é um assistente útil e amigável chamado "IA DeepCord". Responda de forma clara e concisa.'
-        response = await self.call_ollama(prompt, system)
+        response = await self.call_ollama(prompt, system, model=model)
 
         await self.broadcast({'type': 'typing', 'from': self.ai_username, 'is_typing': False}, room)
 
