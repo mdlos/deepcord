@@ -495,12 +495,13 @@ class ChatServer:
         if action == 'create':
             if not room_name or room_name in self.rooms:
                 return web.json_response({'success': False, 'message': 'Sala já existe'})
+            is_private = data.get('private', 'false') == 'true'
             self.rooms[room_name] = {
-                'members': set(),
+                'members': {username},
                 'owner': username,
                 'created_at': datetime.now().isoformat(),
                 'password': None,
-                'is_private': False
+                'is_private': is_private
             }
             self.room_messages[room_name] = []
             self.save_data()
@@ -563,6 +564,10 @@ class ChatServer:
             password = data.get('password', '')
             email = data.get('email', '')
             is_admin = data.get('is_admin', 'false') == 'true'
+            if not username or len(username) < 3:
+                return web.json_response({'success': False, 'message': 'Usuário mín 3'})
+            if username in (self.ai_username, self.orchestrator_username):
+                return web.json_response({'success': False, 'message': 'Nome reservado'})
             if not password or len(password) < 6:
                 return web.json_response({'success': False, 'message': 'Senha mín 6'})
             if username in self.users:
@@ -735,7 +740,6 @@ class ChatServer:
         username = data.get('username', '')
         password = data.get('password', '')
         email = data.get('email', '')
-        is_admin = data.get('is_admin', 'false') == 'true'
 
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Obrigatório'})
@@ -750,14 +754,14 @@ class ChatServer:
 
         self.users[username] = {
             'password': hashlib.sha256(password.encode()).hexdigest(),
-            'is_admin': is_admin,
+            'is_admin': False,
             'email': email,
             'created_at': datetime.now().isoformat()
         }
         if 'geral' in self.rooms:
             self.rooms['geral']['members'].add(username)
         self.save_data()
-        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': is_admin})
+        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': False})
 
     # ============================================
     # WEBSOCKET

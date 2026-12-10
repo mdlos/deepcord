@@ -624,6 +624,7 @@
         const baseUrl = `http://${host}:${port}`;
         let currentTab = 'users';
         let rooms = [];
+        let cachedUsers = [];
         
         document.getElementById('admin-user').textContent = username;
         
@@ -738,9 +739,12 @@
         }
         
         function updateStats(users) {
-            const total = users ? users.length : 0;
-            const online = users ? users.filter(u => u.is_online).length : 0;
-            const admins = users ? users.filter(u => u.is_admin).length : 0;
+            if (Array.isArray(users)) {
+                cachedUsers = users;
+            }
+            const total = cachedUsers.length;
+            const online = cachedUsers.filter(u => u.is_online).length;
+            const admins = cachedUsers.filter(u => u.is_admin).length;
             
             document.getElementById('total-users').textContent = total;
             document.getElementById('online-users').textContent = online;
@@ -772,7 +776,7 @@
                 if (data.success) {
                     rooms = data.rooms || [];
                     renderRooms(rooms);
-                    updateStats(null);
+                    updateStats();
                 } else {
                     tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ ${data.message || 'Erro ao carregar'}</td></tr>`;
                 }
@@ -878,10 +882,10 @@
             }
             
             try {
-                const response = await fetch(`${baseUrl}/api/register`, {
+                const response = await fetch(`${baseUrl}/api/admin/users`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&email=${encodeURIComponent(email)}&is_admin=${isAdmin}`
+                    body: `action=create&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&email=${encodeURIComponent(email)}&is_admin=${isAdmin}`
                 });
                 const data = await response.json();
                 

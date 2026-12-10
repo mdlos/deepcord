@@ -533,7 +533,8 @@ class ChatServer:
         if action == 'create':
             if not room_name or self.db.get_room_details(room_name):
                 return web.json_response({'success': False, 'message': 'Sala já existe'})
-            self.db.create_room(room_name, username, is_private=False)
+            is_private = data.get('private', 'false') == 'true'
+            self.db.create_room(room_name, username, is_private=is_private)
             await self.broadcast({'type': 'system', 'content': f'🏠 Sala "{room_name}" criada pelo admin'})
             await self.send_room_list()
             return web.json_response({'success': True, 'message': f'Sala "{room_name}" criada'})
@@ -574,6 +575,10 @@ class ChatServer:
             password = data.get('password', '')
             email = data.get('email', '')
             is_admin = data.get('is_admin', 'false') == 'true'
+            if not username or len(username) < 3:
+                return web.json_response({'success': False, 'message': 'Usuário mínimo 3 caracteres'})
+            if username in (self.ai_username, self.orchestrator_username):
+                return web.json_response({'success': False, 'message': 'Nome reservado'})
             if not password or len(password) < 6:
                 return web.json_response({'success': False, 'message': 'Senha mínimo 6 caracteres'})
             if not self.db.register_user(username, password, email, is_admin=is_admin):
@@ -714,7 +719,6 @@ class ChatServer:
         username = data.get('username', '')
         password = data.get('password', '')
         email = data.get('email', '')
-        is_admin = data.get('is_admin', 'false') == 'true'
 
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Obrigatório'})
@@ -724,9 +728,9 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Senha mínimo 6'})
         if username in (self.ai_username, self.orchestrator_username):
             return web.json_response({'success': False, 'message': 'Nome reservado'})
-        if not self.db.register_user(username, password, email, is_admin=is_admin):
+        if not self.db.register_user(username, password, email, is_admin=False):
             return web.json_response({'success': False, 'message': 'Usuário já existe'})
-        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': is_admin})
+        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': False})
         
        # ============================================
     # LEMBRETES / NOTIFICAÇÕES
