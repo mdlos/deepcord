@@ -19,6 +19,7 @@ import aiohttp
 from datetime import datetime, timedelta
 from aiohttp import web, WSMsgType
 from pathlib import Path
+from security_utils import hash_password, verify_password
 
 # ============================================
 # ORQUESTRADOR (módulo externo)
@@ -79,8 +80,9 @@ class ChatServer:
         self.private_messages = {}   # {key: [msg, ...]}
 
         # IA
-        self.ollama_host = "http://localhost:11434"
-        self.ollama_model = "phi3"
+        self.ollama_host = os.environ.get("DEEPCORD_OLLAMA_HOST", "http://localhost:11434")
+        self.ollama_model = os.environ.get("DEEPCORD_OLLAMA_MODEL", "phi3")
+        self.orchestrator_model = os.environ.get("DEEPCORD_ORCHESTRATOR_MODEL", "refinedneuro/refinedtoolcallv5-3b")
         self.ai_username = "🤖 IA DeepCord"
         self.orchestrator_username = "🧠 Orquestrador"
         self.ollama_available = False
@@ -103,7 +105,7 @@ class ChatServer:
             try:
                 self.orchestrator = Orchestrator(
                     ollama_host=self.ollama_host,
-                    model="refinedneuro/refinedtoolcallv5-3b",
+                    model=self.orchestrator_model,
                     knowledge_base="conhecimento"
                 )
                 logger.info("🧠 Orquestrador inicializado")
@@ -124,7 +126,7 @@ class ChatServer:
         """Garante que o usuário orquestrador existe no JSON."""
         if self.orchestrator_username not in self.users:
             self.users[self.orchestrator_username] = {
-                'password': hashlib.sha256('no_login_orq'.encode()).hexdigest(),
+                'password': hash_password(secrets.token_hex(32)),
                 'is_admin': False,
                 'email': 'orq@chat.com',
                 'created_at': datetime.now().isoformat()
@@ -200,7 +202,7 @@ class ChatServer:
             logger.error(f"Erro ao salvar dados: {e}")
 
     def create_defaults(self):
-        admin_password = hashlib.sha256("admin123".encode()).hexdigest()
+        admin_password = hash_password("admin123")
         self.users['admin'] = {
             'password': admin_password,
             'is_admin': True,
@@ -208,7 +210,7 @@ class ChatServer:
             'created_at': datetime.now().isoformat()
         }
 
-        demo_password = hashlib.sha256("demo123".encode()).hexdigest()
+        demo_password = hash_password("demo123")
         self.users['demo'] = {
             'password': demo_password,
             'is_admin': False,
@@ -218,7 +220,7 @@ class ChatServer:
 
         # Usuário IA
         self.users[self.ai_username] = {
-            'password': hashlib.sha256('no_login_ai'.encode()).hexdigest(),
+            'password': hash_password(secrets.token_hex(32)),
             'is_admin': False,
             'email': 'ai@chat.com',
             'created_at': datetime.now().isoformat()
@@ -226,7 +228,7 @@ class ChatServer:
 
         # Usuário Orquestrador
         self.users[self.orchestrator_username] = {
-            'password': hashlib.sha256('no_login_orq'.encode()).hexdigest(),
+            'password': hash_password(secrets.token_hex(32)),
             'is_admin': False,
             'email': 'orq@chat.com',
             'created_at': datetime.now().isoformat()
@@ -538,9 +540,14 @@ class ChatServer:
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
         user_info = self.users.get(username)
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
-        if not user_info or not secrets.compare_digest(user_info['password'], password_hash):
+        if not user_info:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
+        ok, needs_rehash = verify_password(password, user_info.get('password', ''))
+        if not ok:
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
+        if needs_rehash:
+            user_info['password'] = hash_password(password)
+            self.save_data()
         if not self.is_admin(username):
             return web.json_response({'success': False, 'message': 'Acesso negado'}, status=403)
 
@@ -721,7 +728,7 @@ class ChatServer:
             if username in self.users:
                 return web.json_response({'success': False, 'message': 'Já existe'})
             self.users[username] = {
-                'password': hashlib.sha256(password.encode()).hexdigest(),
+                'password': hash_password(password),
                 'is_admin': is_admin,
                 'email': email,
                 'created_at': datetime.now().isoformat()
@@ -744,7 +751,7 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Usuário não encontrado'})
         if len(new_password) < 6:
             return web.json_response({'success': False, 'message': 'Senha mín 6'})
-        self.users[username]['password'] = hashlib.sha256(new_password.encode()).hexdigest()
+        self.users[username]['password'] = hash_password(new_password)
         self.save_data()
         if username in self.clients:
             try:
@@ -855,7 +862,7 @@ class ChatServer:
             'ollama': {'available': self.ollama_available, 'model': self.ollama_model},
             'orchestrator': {
                 'available': self.orchestrator is not None,
-                'model': 'refinedneuro/refinedtoolcallv5-3b'
+                'model': getattr(self, 'orchestrator_model', 'refinedneuro/refinedtoolcallv5-3b')
             },
             'persistence': 'json'
         })
@@ -869,9 +876,12 @@ class ChatServer:
         password = data.get('password', '')
         if not username or not password or username not in self.users:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
-        pw_hash = hashlib.sha256(password.encode()).hexdigest()
-        if not secrets.compare_digest(self.users[username]['password'], pw_hash):
+        ok, needs_rehash = verify_password(password, self.users[username].get('password', ''))
+        if not ok:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
+        if needs_rehash:
+            self.users[username]['password'] = hash_password(password)
+            self.save_data()
         token = self.create_user_session(username)
         response = web.json_response({
             'success': True, 'message': 'Login',
@@ -906,7 +916,7 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Já existe'})
 
         self.users[username] = {
-            'password': hashlib.sha256(password.encode()).hexdigest(),
+            'password': hash_password(password),
             'is_admin': False,
             'email': email,
             'created_at': datetime.now().isoformat()
@@ -1184,7 +1194,7 @@ class ChatServer:
                 'members': {username},
                 'owner': username,
                 'created_at': datetime.now().isoformat(),
-                'password': password,
+                'password': hash_password(password),
                 'is_private': True
             }
             self.room_messages[room_name] = []
@@ -1212,9 +1222,14 @@ class ChatServer:
                     await self.send_room_list()
                 return
 
-            if room_data.get('password') != password:
+            stored_room_pwd = room_data.get('password') or ''
+            ok, needs_rehash = verify_password(password, stored_room_pwd)
+            if not ok:
                 await self.send_error(username, '❌ Senha incorreta')
                 return
+            if needs_rehash:
+                room_data['password'] = hash_password(password)
+                self.save_data()
 
             if username in room_data['members']:
                 await self.send_history(self.clients[username], username, room_name)
@@ -1529,13 +1544,13 @@ class ChatServer:
         elif msg_type == 'change_password':
             current_pwd = data.get('current_password', '')
             new_pwd = data.get('new_password', '')
-            current_hash = hashlib.sha256(current_pwd.encode()).hexdigest() if current_pwd else ''
             stored_hash = self.users.get(username, {}).get('password', '')
-            if not current_pwd or not stored_hash or not secrets.compare_digest(stored_hash, current_hash):
+            ok, _ = verify_password(current_pwd, stored_hash) if current_pwd else (False, False)
+            if not ok:
                 await self.send_error(username, 'Senha atual incorreta')
                 return
             if len(new_pwd) >= 6:
-                self.users[username]['password'] = hashlib.sha256(new_pwd.encode()).hexdigest()
+                self.users[username]['password'] = hash_password(new_pwd)
                 self.save_data()
                 try:
                     await self.clients[username].send_json({
@@ -2002,7 +2017,9 @@ class ChatServer:
         logger.info(f"⏱️ broadcast: clientes={len(self.clients)} | enviados={enviados} | falhas={falhas}")
 
 
-    async def run(self, host='0.0.0.0', port=8081):
+    async def run(self, host=None, port=None):
+        host = host if host is not None else os.environ.get("DEEPCORD_HOST", "0.0.0.0")
+        port = int(port if port is not None else os.environ.get("DEEPCORD_PORT", "8081"))
         await self.check_ollama()
         
         # Inicia verificador de lembretes

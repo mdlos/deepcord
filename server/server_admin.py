@@ -51,8 +51,9 @@ class ChatServer:
         self.user_sessions = {}
 
         # IA
-        self.ollama_host = "http://localhost:11434"
-        self.ollama_model = "phi3"
+        self.ollama_host = os.environ.get("DEEPCORD_OLLAMA_HOST", "http://localhost:11434")
+        self.ollama_model = os.environ.get("DEEPCORD_OLLAMA_MODEL", "phi3")
+        self.orchestrator_model = os.environ.get("DEEPCORD_ORCHESTRATOR_MODEL", "refinedneuro/refinedtoolcallv5-3b")
         self.ai_username = "🤖 IA DeepCord"
         self.orchestrator_username = "🧠 Orquestrador"
         self.ollama_available = False
@@ -70,7 +71,7 @@ class ChatServer:
         # Orquestrador multi-agente + RAG
         self.orchestrator = Orchestrator(
             ollama_host=self.ollama_host,
-            model="refinedneuro/refinedtoolcallv5-3b",
+            model=self.orchestrator_model,
             knowledge_base="conhecimento"
         )
         os.makedirs('conhecimento', exist_ok=True)
@@ -1974,7 +1975,9 @@ class ChatServer:
         logger.info(f"⏱️ broadcast: {(t1-t0)*1000:.1f}ms | clientes={len(self.clients)} | enviados={enviados} | falhas={falhas}")
 
 
-    async def run(self, host='0.0.0.0', port=8081):
+    async def run(self, host=None, port=None):
+        host = host if host is not None else os.environ.get("DEEPCORD_HOST", "0.0.0.0")
+        port = int(port if port is not None else os.environ.get("DEEPCORD_PORT", "8081"))
         await self.check_ollama()
 
         # ============================================
@@ -1995,7 +1998,7 @@ class ChatServer:
         print(f"👤 Admin: admin / admin123")
         print(f"🗄️  MySQL: {self.db.host}/{self.db.database}")
         print(f"🤖 Ollama: {'✅' if self.ollama_available else '❌'}")
-        print(f"🧠 Orquestrador: refinedneuro/refinedtoolcallv5-3b")
+        print(f"🧠 Orquestrador: {self.orchestrator_model}")
         print(f"📚 Base de conhecimento: ./conhecimento/")
         print("=" * 60)
         print("\n📝 COMANDOS NO CHAT:")
