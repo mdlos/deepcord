@@ -912,9 +912,7 @@ input { font-family: inherit; }
 // ============================================
 const urlParams = new URLSearchParams(window.location.search);
 const username = urlParams.get('username') || localStorage.getItem('last_username') || '';
-const host = window.location.hostname;
-const port = '8081';
-const baseUrl = `http://${host}:${port}`;
+const baseUrl = window.location.origin;
 
 if (!username || username === '') {
     window.location.href = '/login';
@@ -1082,7 +1080,7 @@ function renderGroups(groups) {
         const memberCount = g.member_count || (g.members ? g.members.length : 0);
         
         return `
-            <div class="group-card" onclick="openGroup('${escapeAttr(g.name)}')">
+            <div class="group-card" data-room="${escapeHtml(g.name)}">
                 <div class="cover cover-default-${coverNum}">
                     📚
                     ${isPrivate ? '<span class="lock-badge">🔒</span>' : ''}
@@ -1130,7 +1128,7 @@ function renderMeetings(groups) {
         const timeStr = ['14:00', '16:00', '09:00'][i % 3];
         const discipline = g.name.split(' ')[0];
         return `
-            <tr onclick="openGroup('${escapeAttr(g.name)}')">
+            <tr data-room="${escapeHtml(g.name)}">
                 <td>${dateStr}</td>
                 <td>${escapeHtml(g.name)}</td>
                 <td>${escapeHtml(discipline)}</td>
@@ -1145,17 +1143,42 @@ function openGroup(name) {
     window.location.href = `/chat?view=chat&room=${encodeURIComponent(name)}&username=${encodeURIComponent(username)}`;
 }
 
+document.getElementById('groups-grid').addEventListener('click', (event) => {
+    const el = event.target.closest('[data-room]');
+    if (el && el.dataset.room) {
+        openGroup(el.dataset.room);
+    }
+});
+
+document.getElementById('meetings-body').addEventListener('click', (event) => {
+    const el = event.target.closest('[data-room]');
+    if (el && el.dataset.room) {
+        openGroup(el.dataset.room);
+    }
+});
+
 // ============================================
 // UTILITÁRIOS
 // ============================================
 function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = String(text);
-    return div.innerHTML;
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 function escapeAttr(text) {
-    return String(text).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    return String(text ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/&/g, '&amp;')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\r/g, '')
+        .replace(/\n/g, '');
 }
 
 // ============================================

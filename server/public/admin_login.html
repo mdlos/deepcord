@@ -45,9 +45,7 @@
     </div>
 
     <script>
-        const host = window.location.hostname;
-        const port = '8081';
-        const baseUrl = `http://${host}:${port}`;
+        const baseUrl = window.location.origin;
 
         function showMessage(text, type) {
             const msg = document.getElementById('message');

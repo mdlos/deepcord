@@ -619,12 +619,20 @@
 
     <script>
         const username = new URLSearchParams(window.location.search).get('username') || 'admin';
-        const host = window.location.hostname;
-        const port = '8081';
-        const baseUrl = `http://${host}:${port}`;
+        const baseUrl = window.location.origin;
         let currentTab = 'users';
         let rooms = [];
         let cachedUsers = [];
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return '';
+            return String(text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
         
         document.getElementById('admin-user').textContent = username;
         
@@ -700,7 +708,7 @@
                     renderUsers(data.users);
                     updateStats(data.users);
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ ${data.message || 'Erro ao carregar'}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ ${escapeHtml(data.message || 'Erro ao carregar')}</td></tr>`;
                 }
             } catch (error) {
                 tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ Erro ao conectar ao servidor</td></tr>`;
@@ -717,7 +725,7 @@
             
             tbody.innerHTML = users.map(user => `
                 <tr>
-                    <td><strong>${user.username}</strong></td>
+                    <td><strong>${escapeHtml(user.username)}</strong></td>
                     <td>
                         <span class="status-badge ${user.is_online ? 'online' : 'offline'}">
                             ${user.is_online ? '🟢 Online' : '⚪ Offline'}
@@ -726,12 +734,12 @@
                     <td>
                         ${user.is_admin ? '<span class="status-badge admin">👑 Admin</span>' : '👤 Usuário'}
                     </td>
-                    <td>${user.email || '-'}</td>
-                    <td>${user.created_at ? new Date(user.created_at).toLocaleDateString() : '-'}</td>
+                    <td>${escapeHtml(user.email || '-')}</td>
+                    <td>${user.created_at ? escapeHtml(new Date(user.created_at).toLocaleDateString()) : '-'}</td>
                     <td>
                         <div class="action-buttons">
-                            <button class="edit-btn" onclick="editUser('${user.username}')">✏️</button>
-                            <button class="delete-btn" onclick="deleteUser('${user.username}')">🗑️</button>
+                            <button class="edit-btn" data-action="edit-user" data-target="${escapeHtml(user.username)}">✏️</button>
+                            <button class="delete-btn" data-action="delete-user" data-target="${escapeHtml(user.username)}">🗑️</button>
                         </div>
                     </td>
                 </tr>
@@ -778,7 +786,7 @@
                     renderRooms(rooms);
                     updateStats();
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ ${data.message || 'Erro ao carregar'}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ ${escapeHtml(data.message || 'Erro ao carregar')}</td></tr>`;
                 }
             } catch (error) {
                 tbody.innerHTML = `<tr><td colspan="6" class="empty-state">❌ Erro ao conectar ao servidor</td></tr>`;
@@ -795,15 +803,15 @@
             
             tbody.innerHTML = rooms.map(room => `
                 <tr>
-                    <td><strong>#${room.name}</strong></td>
-                    <td>${room.owner || 'admin'}</td>
+                    <td><strong>#${escapeHtml(room.name)}</strong></td>
+                    <td>${escapeHtml(room.owner || 'admin')}</td>
                     <td>${room.member_count || 0} membros</td>
                     <td>${room.message_count || 0} mensagens</td>
-                    <td>${room.created_at ? new Date(room.created_at).toLocaleDateString() : '-'}</td>
+                    <td>${room.created_at ? escapeHtml(new Date(room.created_at).toLocaleDateString()) : '-'}</td>
                     <td>
                         <div class="action-buttons">
                             ${room.name !== 'geral' ? `
-                                <button class="delete-btn" onclick="deleteRoom('${room.name}')">🗑️ Apagar</button>
+                                <button class="delete-btn" data-action="delete-room" data-target="${escapeHtml(room.name)}">🗑️ Apagar</button>
                             ` : `
                                 <span style="color:#666;font-size:12px;">📌 Geral</span>
                             `}
@@ -812,6 +820,23 @@
                 </tr>
             `).join('');
         }
+
+        document.getElementById('users-table-body').addEventListener('click', (event) => {
+            const btn = event.target.closest('button[data-action]');
+            if (!btn) return;
+            const target = btn.dataset.target || '';
+            if (btn.dataset.action === 'edit-user') {
+                editUser(target);
+            } else if (btn.dataset.action === 'delete-user') {
+                deleteUser(target);
+            }
+        });
+
+        document.getElementById('rooms-table-body').addEventListener('click', (event) => {
+            const btn = event.target.closest('button[data-action="delete-room"]');
+            if (!btn) return;
+            deleteRoom(btn.dataset.target || '');
+        });
         
         function refreshRooms() { loadRooms(); }
         
