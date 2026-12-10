@@ -1341,11 +1341,13 @@ function connect() {
 function handleMessage(data) {
     switch (data.type) {
         case 'message':
+            if (currentPrivateUser || (data.room && data.room !== currentRoom)) break;
             if (data.from === AI_USERNAME) addAIMessage(data);
             else if (data.from === ORCHESTRATOR_USERNAME) addOrchestratorMessage(data);
             else addMessage(data);
             break;
         case 'file':
+            if (currentPrivateUser || (data.room && data.room !== currentRoom)) break;
             addFileMessage(data);
             break;
         case 'system':

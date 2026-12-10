@@ -1560,6 +1560,9 @@ class ChatServer:
             await self.send_room_list()
 
         elif msg_type == 'delete_room':
+            if room == 'geral':
+                await self.send_error(username, 'Não é possível apagar a sala geral')
+                return
             owner = self.db.get_room_owner(room)
             if owner != username:
                 await self.send_error(username, 'Apenas o criador pode apagar')
@@ -1877,18 +1880,19 @@ class ChatServer:
                 pass
 
     async def broadcast(self, message, room='geral'):
-        """Envia para TODOS os clientes conectados (ignora salas)."""
-        import time as _time
-        t0 = _time.time()
-        
+        """Envia para os membros da sala (ou todos os clientes se room for None)."""
+        t0 = time.time()
+
         data = json.dumps(message)
-        
+        allowed = set(self.db.get_room_members(room)) if room is not None else None
+
         enviados = 0
         falhas = 0
         disconnected = []
-        
-        # Envia para TODOS os clientes conectados (não filtra por sala)
+
         for username, ws in list(self.clients.items()):
+            if allowed is not None and username not in allowed:
+                continue
             try:
                 await ws.send_str(data)
                 enviados += 1
@@ -1896,12 +1900,12 @@ class ChatServer:
                 logger.error(f"❌ Erro ao enviar para '{username}': {e}")
                 falhas += 1
                 disconnected.append(username)
-        
+
         # Remove clientes mortos
         for u in disconnected:
             self.clients.pop(u, None)
-        
-        t1 = _time.time()
+
+        t1 = time.time()
         logger.info(f"⏱️ broadcast: {(t1-t0)*1000:.1f}ms | clientes={len(self.clients)} | enviados={enviados} | falhas={falhas}")
 
 
@@ -1911,9 +1915,8 @@ class ChatServer:
         # ============================================
         # NOVO: Inicia a tarefa de verificação de lembretes
         # ============================================
-        # ⚠️ TEMPORARIAMENTE DESATIVADO PARA DEBUG
-        # self.reminder_task = asyncio.create_task(self._check_reminders_loop())
-        logger.info("⏰ Verificador de lembretes DESATIVADO (modo debug)")
+        self.reminder_task = asyncio.create_task(self._check_reminders_loop())
+        logger.info("⏰ Verificador de lembretes iniciado")
 
         runner = web.AppRunner(self.app)
         await runner.setup()

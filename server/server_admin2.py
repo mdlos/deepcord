@@ -239,6 +239,7 @@ class ChatServer:
         self.app.router.add_get('/api/status', self.handle_status)
         self.app.router.add_get('/api/users', self.handle_get_users)
         self.app.router.add_get('/api/rooms', self.handle_get_rooms)
+        self.app.router.add_get('/api/rooms/public', self.handle_get_rooms_public)
         self.app.router.add_post('/api/admin/rooms', self.handle_admin_rooms)
         self.app.router.add_post('/api/admin/rooms/delete', self.handle_admin_delete_room)
         self.app.router.add_get('/api/ollama/models', self.handle_ollama_models)
@@ -571,6 +572,27 @@ class ChatServer:
                 'is_private': rdata.get('is_private', False)
             })
         return web.json_response({'success': True, 'rooms': rooms_list})
+
+    async def handle_get_rooms_public(self, request):
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
+        is_adm = self.is_admin(username)
+        visible_rooms = []
+        for rname, rdata in self.rooms.items():
+            members = rdata.get('members', set())
+            if rdata.get('is_private') and username not in members and not is_adm:
+                continue
+            owner = rdata.get('owner', '')
+            visible_rooms.append({
+                'name': rname,
+                'owner': owner,
+                'created_by': owner,
+                'is_private': bool(rdata.get('is_private', False)),
+                'members': list(members),
+                'message_count': len(self.room_messages.get(rname, []))
+            })
+        return web.json_response({'success': True, 'rooms': visible_rooms})
 
     async def handle_admin_rooms(self, request):
         username = self.get_session_user(request)
@@ -976,9 +998,8 @@ class ChatServer:
         except Exception as e:
             logger.error(f'Erro: {e}')
         finally:
-            self.clients.pop(username, None)
-            for room in self.rooms.values():
-                room['members'].discard(username)
+            if self.clients.get(username) is ws:
+                self.clients.pop(username, None)
             await self.broadcast({'type': 'system', 'content': f'{username} saiu'})
             await self.send_user_list()
             logger.info(f"{username} desconectado")
@@ -1377,7 +1398,7 @@ class ChatServer:
                 'content': content,
                 'timestamp': datetime.now().strftime('%H:%M:%S')
             }
-            key = '_'.join(sorted([username, to_user]))
+            key = self._dm_key(username, to_user)
             if key not in self.private_messages:
                 self.private_messages[key] = []
             self.private_messages[key].append(msg)
@@ -1418,6 +1439,9 @@ class ChatServer:
                 await self.send_room_list()
 
         elif msg_type == 'delete_room':
+            if room == 'geral':
+                await self.send_error(username, 'Não é possível apagar a sala geral')
+                return
             if self.rooms[room]['owner'] != username:
                 await self.send_error(username, 'Apenas o criador pode apagar')
                 return
@@ -1432,6 +1456,15 @@ class ChatServer:
                         pass
             del self.rooms[room]
             self.room_messages.pop(room, None)
+            if hasattr(self, 'message_ids'):
+                removed_ids = [
+                    mid for mid, info in list(self.message_ids.items())
+                    if isinstance(info, dict) and info.get('room') == room
+                ]
+                for mid in removed_ids:
+                    self.message_ids.pop(mid, None)
+                    if hasattr(self, 'file_messages'):
+                        self.file_messages.pop(mid, None)
             self.save_data()
             await self.send_room_list()
 
@@ -1468,7 +1501,7 @@ class ChatServer:
             other = data.get('other', '').strip()
             if not other:
                 return
-            key = '_'.join(sorted([username, other]))
+            key = self._dm_key(username, other)
             history = self.private_messages.get(key, [])
             try:
                 await self.clients[username].send_json({
@@ -1871,13 +1904,20 @@ class ChatServer:
             except Exception:
                 pass
 
+    @staticmethod
+    def _dm_key(user_a: str, user_b: str) -> str:
+        return json.dumps(sorted([user_a, user_b]))
+
     async def broadcast(self, message, room='geral'):
-        """Envia para TODOS os clientes conectados."""
+        """Envia para os membros da sala (ou todos os clientes se room for None)."""
         data = json.dumps(message)
+        allowed = set(self.rooms.get(room, {}).get('members', set())) if room is not None else None
         enviados = 0
         falhas = 0
         disconnected = []
         for username, ws in list(self.clients.items()):
+            if allowed is not None and username not in allowed:
+                continue
             try:
                 await ws.send_str(data)
                 enviados += 1
