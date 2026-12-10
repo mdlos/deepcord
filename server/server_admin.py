@@ -6,6 +6,7 @@ import json
 import logging
 import base64
 import os
+import time
 import uuid
 import aiohttp
 import secrets
@@ -26,6 +27,8 @@ class ChatServer:
         self.clients = {}
         # Sessões admin HTTP (em memória)
         self.sessions = {}
+        # Sessões de usuário HTTP/WS (em memória)
+        self.user_sessions = {}
 
         # IA
         self.ollama_host = "http://localhost:11434"
@@ -72,7 +75,6 @@ class ChatServer:
         self.app.router.add_get('/admin/api/verify', self.handle_admin_api_verify)
         self.app.router.add_get('/ws', self.handle_websocket)
         self.app.router.add_get('/api/status', self.handle_status)
-        self.app.router.add_get('/api/debug/clients', self.handle_debug_clients)
         self.app.router.add_get('/api/users', self.handle_get_users)
         self.app.router.add_get('/api/rooms', self.handle_get_rooms)
         self.app.router.add_get('/api/rooms/public', self.handle_get_rooms_public)
@@ -138,6 +140,9 @@ class ChatServer:
     # ============================================
     async def handle_get_materials(self, request):
         """Lista todos os materiais disponíveis na pasta conhecimento/."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             base_path = Path('conhecimento')
             base_path.mkdir(parents=True, exist_ok=True)
@@ -190,22 +195,29 @@ class ChatServer:
     # ============================================
     async def handle_orq_upload(self, request):
         """Recebe arquivo (PDF, texto, áudio, vídeo, imagem) e analisa com o orquestrador."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
+
         room = 'geral'
+        typing_sent = False
         try:
             data = await request.post()
             arquivo = data.get('file')
             pergunta = (data.get('question') or '').strip()
             room = data.get('room', 'geral')
-            username = data.get('username', '')
+
+            if not self.db.user_exists(username):
+                return web.json_response({'success': False, 'message': 'Usuário inválido'}, status=401)
+
+            if not self.db.is_room_member(room, username):
+                return web.json_response({'success': False, 'message': 'Você não é membro desta sala'}, status=403)
 
             if not arquivo or not hasattr(arquivo, 'filename'):
                 return web.json_response({'success': False, 'message': 'Arquivo não enviado'})
 
             if not pergunta:
                 return web.json_response({'success': False, 'message': 'Digite uma pergunta'})
-
-            if not username or not self.db.user_exists(username):
-                return web.json_response({'success': False, 'message': 'Usuário inválido'})
 
             if not self.orchestrator:
                 return web.json_response({'success': False, 'message': 'Orquestrador indisponível'})
@@ -235,6 +247,7 @@ class ChatServer:
                 })
 
             # Envia para o orquestrador
+            typing_sent = True
             await self.broadcast({
                 'type': 'typing',
                 'from': self.orchestrator_username,
@@ -290,14 +303,15 @@ class ChatServer:
             logger.error(f"Erro no upload para orquestrador: {e}")
             return web.json_response({'success': False, 'message': str(e)})
         finally:
-            try:
-                await self.broadcast({
-                    'type': 'typing',
-                    'from': self.orchestrator_username,
-                    'is_typing': False
-                }, room)
-            except Exception:
-                pass
+            if typing_sent:
+                try:
+                    await self.broadcast({
+                        'type': 'typing',
+                        'from': self.orchestrator_username,
+                        'is_typing': False
+                    }, room)
+                except Exception:
+                    pass
 
     async def _extract_content_from_file(self, path: Path, pergunta: str = "") -> str:
         """Extrai conteúdo de um arquivo baseado na extensão (texto, áudio, imagem)."""
@@ -367,6 +381,9 @@ class ChatServer:
 
     async def handle_get_material_file(self, request):
         """Serve um arquivo da pasta conhecimento/ para download/visualização."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             rel_path = request.match_info.get('path', '')
 
@@ -392,6 +409,9 @@ class ChatServer:
 
     async def handle_get_folders(self, request):
         """Lista pastas da base de conhecimento disponíveis para o orquestrador."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             base_path = Path('conhecimento')
             base_path.mkdir(parents=True, exist_ok=True)
@@ -440,9 +460,81 @@ class ChatServer:
     # ============================================
     # ADMIN - AUTH
     # ============================================
+    def _prune_expired_sessions(self, store):
+        if not store:
+            return
+        now = time.monotonic()
+        expired = [
+            tok for tok, val in list(store.items())
+            if isinstance(val, dict) and val.get('expires_at', 0) <= now
+        ]
+        for tok in expired:
+            store.pop(tok, None)
+
+    def _lookup_session(self, store, token):
+        if not token or store is None:
+            return None
+        entry = store.get(token)
+        if isinstance(entry, dict):
+            if entry.get('expires_at', 0) <= time.monotonic():
+                store.pop(token, None)
+                return None
+            return entry.get('username')
+        if isinstance(entry, str):
+            return entry
+        return None
+
     def get_session_user(self, request):
-        token = request.cookies.get('admin_token', '')
-        return self.sessions.get(token)
+        return self._lookup_session(getattr(self, 'sessions', None), request.cookies.get('admin_token', ''))
+
+    def revoke_user_sessions(self, username):
+        for store_name in ('user_sessions', 'sessions'):
+            store = getattr(self, store_name, None)
+            if not store:
+                continue
+            to_drop = [
+                tok for tok, val in store.items()
+                if (val.get('username') if isinstance(val, dict) else val) == username
+            ]
+            for tok in to_drop:
+                store.pop(tok, None)
+
+    def get_authenticated_user(self, request):
+        user = self._lookup_session(
+            getattr(self, 'user_sessions', None),
+            request.cookies.get('session_token', '')
+        )
+        if not user:
+            user = self.get_session_user(request)
+        if not user:
+            return None
+        db = getattr(self, 'db', None)
+        if db is not None and not db.user_exists(user):
+            self.revoke_user_sessions(user)
+            return None
+        return user
+
+    def create_user_session(self, username, ttl=86400):
+        if not hasattr(self, 'user_sessions'):
+            self.user_sessions = {}
+        self._prune_expired_sessions(self.user_sessions)
+        token = secrets.token_hex(32)
+        self.user_sessions[token] = {
+            'username': username,
+            'expires_at': time.monotonic() + ttl
+        }
+        return token
+
+    def create_admin_session(self, username, ttl=3600):
+        if not hasattr(self, 'sessions'):
+            self.sessions = {}
+        self._prune_expired_sessions(self.sessions)
+        token = secrets.token_hex(32)
+        self.sessions[token] = {
+            'username': username,
+            'expires_at': time.monotonic() + ttl
+        }
+        return token
 
     async def handle_admin_login_page(self, request):
         return web.FileResponse('public/admin_login.html')
@@ -454,17 +546,21 @@ class ChatServer:
 
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
-        if not self.db.user_exists(username):
-            return web.json_response({'success': False, 'message': 'Usuário não encontrado'}, status=401)
+        if not self.db.user_exists(username) or not self.db.authenticate_user(username, password):
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
         if not self.db.is_admin(username):
             return web.json_response({'success': False, 'message': 'Acesso negado'}, status=403)
-        if not self.db.authenticate_user(username, password):
-            return web.json_response({'success': False, 'message': 'Senha incorreta'}, status=401)
 
-        token = secrets.token_hex(32)
-        self.sessions[token] = username
+        token = self.create_admin_session(username)
         response = web.json_response({'success': True, 'message': 'Login realizado', 'username': username})
-        response.set_cookie('admin_token', token, max_age=3600, httponly=True, samesite='Lax')
+        response.set_cookie(
+            'admin_token',
+            token,
+            max_age=3600,
+            httponly=True,
+            samesite='Lax',
+            secure=(getattr(request, 'scheme', 'http') == 'https')
+        )
         return response
 
     async def handle_admin_api_logout(self, request):
@@ -510,15 +606,25 @@ class ChatServer:
 
     async def handle_get_rooms_public(self, request):
         """Lista pública de salas (sem exigir admin). Usada pelo index.html e chat.html."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             rooms = self.db.get_all_rooms()
+            is_admin = self.db.is_admin(username)
+            visible_rooms = []
             for r in rooms:
-                r['members'] = self.db.get_room_members(r['name'])
+                members = self.db.get_room_members(r['name'])
+                if r.get('is_private') and username not in members and not is_admin:
+                    continue
+                room_item = dict(r)
+                room_item['members'] = members
                 try:
-                    r['message_count'] = len(self.db.get_room_messages(r['name'], limit=10000))
+                    room_item['message_count'] = len(self.db.get_room_messages(r['name'], limit=10000))
                 except Exception:
-                    r['message_count'] = 0
-            return web.json_response({'success': True, 'rooms': rooms})
+                    room_item['message_count'] = 0
+                visible_rooms.append(room_item)
+            return web.json_response({'success': True, 'rooms': visible_rooms})
         except Exception as e:
             logger.error(f"Erro ao listar salas públicas: {e}")
             return web.json_response({'success': False, 'rooms': [], 'message': str(e)})
@@ -616,6 +722,7 @@ class ChatServer:
         if username == admin_user or username == 'admin':
             return web.json_response({'success': False, 'message': 'Não é possível apagar este usuário'})
         self.db.delete_user(username)
+        self.revoke_user_sessions(username)
         if username in self.clients:
             try:
                 await self.clients[username].send_json({'type': 'system', 'content': '🗑️ Conta removida'})
@@ -657,6 +764,9 @@ class ChatServer:
         return web.FileResponse('public/chat.html')
 
     async def handle_upload(self, request):
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         filename = request.match_info.get('filename', '')
         filepath = Path('uploads') / filename
         if filepath.exists():
@@ -680,39 +790,29 @@ class ChatServer:
     # ============================================
     # LOGIN/REGISTER HTTP
     # ============================================
-    async def handle_debug_clients(self, request):
-        """DEBUG: mostra os clientes WebSocket conectados."""
-        try:
-            clients_info = []
-            for u, ws in self.clients.items():
-                clients_info.append({
-                    'username': u,
-                    'closed': getattr(ws, 'closed', None),
-                    'id': id(ws)
-                })
-            return web.json_response({
-                'total': len(self.clients),
-                'users': list(self.clients.keys()),
-                'clients': clients_info
-            })
-        except Exception as e:
-            return web.json_response({'error': str(e)}, status=500)
-
     async def handle_login_api(self, request):
         data = await request.post()
         username = data.get('username', '')
         password = data.get('password', '')
-        if not username or not password:
+        if not username or not password or not self.db.user_exists(username):
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
-        if not self.db.user_exists(username):
-            return web.json_response({'success': False, 'message': 'Usuário não encontrado'})
         ok, is_admin = self.db.authenticate_user_ex(username, password)
         if not ok:
-            return web.json_response({'success': False, 'message': 'Senha incorreta'})
-        return web.json_response({
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
+        token = self.create_user_session(username)
+        response = web.json_response({
             'success': True, 'message': 'Login realizado',
             'username': username, 'is_admin': is_admin
         })
+        response.set_cookie(
+            'session_token',
+            token,
+            max_age=86400,
+            httponly=True,
+            samesite='Lax',
+            secure=(getattr(request, 'scheme', 'http') == 'https')
+        )
+        return response
 
     async def handle_register(self, request):
         data = await request.post()
@@ -851,10 +951,8 @@ class ChatServer:
         # ============================================
         try:
             ws = web.WebSocketResponse(
-                heartbeat=30,
-                autoping=True,
-                max_msg_size=0,
-                timeout=300
+                heartbeat=30.0,
+                max_msg_size=35 * 1024 * 1024
             )
             logger.info("🔌 2. WebSocketResponse criada")
         except Exception as e:
@@ -871,13 +969,13 @@ class ChatServer:
         # ============================================
         # Validação do usuário
         # ============================================
-        username = request.query.get('username', 'anonimo')
-        logger.info(f"🔌 4. Username recebido: '{username}'")
+        username = self.get_authenticated_user(request)
+        logger.info(f"🔌 4. Usuário autenticado na sessão: '{username}'")
 
-        if not username or username == 'anonimo':
-            logger.warning("🔌 5. Username inválido — fechando")
+        if not username:
+            logger.warning("🔌 5. Sessão WebSocket não autenticada — fechando")
             try:
-                await ws.close(code=1008, message="Username obrigatório".encode("utf-8"))
+                await ws.close(code=1008, message=b"Autenticacao obrigatoria")
             except Exception:
                 pass
             return ws
@@ -887,7 +985,7 @@ class ChatServer:
             logger.info(f"🔌 5. Usuário '{username}' existe? {existe}")
             if not existe:
                 try:
-                    await ws.close(code=1008, message="Usuário desconhecido".encode("utf-8"))
+                    await ws.close(code=1008, message=b"Autenticacao obrigatoria")
                 except Exception:
                     pass
                 return ws
@@ -1489,7 +1587,11 @@ class ChatServer:
             await self.send_user_list()
 
         elif msg_type == 'change_password':
+            current_pwd = data.get('current_password', '')
             new_pwd = data.get('new_password', '')
+            if not current_pwd or not self.db.authenticate_user(username, current_pwd):
+                await self.send_error(username, 'Senha atual incorreta')
+                return
             if len(new_pwd) >= 6:
                 self.db.update_password_by_username(username, new_pwd)
                 try:
@@ -1517,6 +1619,7 @@ class ChatServer:
                 pass
 
         elif msg_type == 'logout':
+            self.revoke_user_sessions(username)
             if username in self.clients:
                 await self.clients[username].close()
 

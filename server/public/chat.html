@@ -892,6 +892,8 @@ input, textarea, select { font-family: inherit; }
         </div>
         <label>Nome de exibição</label>
         <input type="text" id="profile-name-input" placeholder="Como quer ser chamado?" maxlength="30">
+        <label for="profile-current-password-input">Senha atual (para alterar senha)</label>
+        <input type="password" id="profile-current-password-input" placeholder="Digite sua senha atual">
         <label>Nova senha (opcional)</label>
         <input type="password" id="profile-password-input" placeholder="Deixe vazio para não alterar">
         <div class="modal-actions">
@@ -1190,6 +1192,7 @@ function showProfileModal() {
     const name = localStorage.getItem('profile_display_name') || username;
     const photo = localStorage.getItem('profile_photo') || '';
     document.getElementById('profile-name-input').value = name;
+    document.getElementById('profile-current-password-input').value = '';
     document.getElementById('profile-password-input').value = '';
     const preview = document.getElementById('profile-preview');
     const previewText = document.getElementById('profile-preview-text');
@@ -1235,16 +1238,23 @@ function removeProfilePhoto() {
 
 function saveProfile() {
     const name = document.getElementById('profile-name-input').value.trim();
+    const currentPwd = document.getElementById('profile-current-password-input').value;
     const pwd = document.getElementById('profile-password-input').value;
     if (name.length < 2) { alert('Nome muito curto'); return; }
+    if (pwd) {
+        if (pwd.length < 6) { alert('A nova senha deve ter pelo menos 6 caracteres'); return; }
+        if (!currentPwd) { alert('Informe a senha atual para alterá-la'); return; }
+    }
     localStorage.setItem('profile_display_name', name);
     applyProfile();
+    document.getElementById('profile-current-password-input').value = '';
+    document.getElementById('profile-password-input').value = '';
     closeModal('profile-modal');
     if (ws && connected) {
         ws.send(JSON.stringify({ type: 'update_profile', display_name: name }));
     }
-    if (pwd && pwd.length >= 6 && ws && connected) {
-        ws.send(JSON.stringify({ type: 'change_password', new_password: pwd }));
+    if (pwd && ws && connected) {
+        ws.send(JSON.stringify({ type: 'change_password', current_password: currentPwd, new_password: pwd }));
     }
     addSystemMessage('Perfil atualizado');
 }
