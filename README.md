@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/static/v1?label=STATUS&message=EM%20DESENVOLVIMENTO&color=02A6F4&style=for-the-badge" alt="Status: Em Desenvolvimento"/>
   <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"/>
   <img src="https://img.shields.io/badge/aiohttp-WebSockets-2C5BB4?style=for-the-badge&logo=aiohttp&logoColor=white" alt="aiohttp"/>
-  <img src="https://img.shields.io/badge/MySQL-5.7+-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL"/>
+  <img src="https://img.shields.io/badge/MySQL-8.4-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL"/>
   <img src="https://img.shields.io/badge/Ollama-IA%20Local-000000?style=for-the-badge" alt="Ollama"/>
 </div>
 
@@ -47,35 +47,36 @@ O sistema reúne, em uma única interface responsiva (com tema claro e escuro), 
 <a id="arquitetura"></a>
 ## Arquitetura do Sistema
 
-O DeepCord adota uma arquitetura assíncrona baseada em `aiohttp` (`asyncio`), onde um único servidor Python serve os arquivos estáticos do frontend, a API REST HTTP e o canal bidirecional WebSocket (`/ws?username=<usuario>`) na porta `8081`.
+O DeepCord adota uma arquitetura assíncrona baseada em `aiohttp` (`asyncio`), onde um único servidor Python serve os arquivos estáticos do frontend, a API REST HTTP e o canal bidirecional WebSocket (`/ws`) autenticado por cookie de sessão na porta configurável via `DEEPCORD_PORT` (padrão `8081`).
 
 ```mermaid
 flowchart LR
-    CLIENT["Navegador Web (HTML5, CSS3, JS Vanilla)"]
-    SERVER["Servidor aiohttp - server_admin.py / server_admin2.py (Porta 8081)"]
-    MYSQL[("MySQL 5.7+ (database.py - 9 tabelas)")]
-    JSON[("JSON Local (server/user_data.json)")]
+    CLIENT["Navegador Web (HTML5, tokens.css, js/common.js)"]
+    SERVER["Servidor aiohttp - src/deepcord/ ou server/server_admin*.py"]
+    MYSQL[("MySQL 8.4 (database.py - 9 tabelas)")]
+    JSON[("JSON Local atomico (server/user_data.json)")]
     DISK[("Disco Local (uploads/ e conhecimento/)")]
-    OLLAMA["Ollama Local API (http://localhost:11434)"]
+    OLLAMA["Ollama Local API (DEEPCORD_OLLAMA_HOST)"]
     ORQ["Orquestrador Multi-Agente (orchestrator.py)"]
-    WHISPER["faster-whisper (CPU int8 - PT)"]
+    WHISPER["faster-whisper singleton (CPU int8 - PT)"]
 
-    CLIENT -->|"HTTP REST e Arquivos Estáticos"| SERVER
-    CLIENT <-->|"WebSocket /ws"| SERVER
-    SERVER -->|"Modo MySQL"| MYSQL
-    SERVER -->|"Modo JSON"| JSON
+    CLIENT -->|"HTTP REST + Headers de Seguranca"| SERVER
+    CLIENT <-->|"WebSocket /ws (cookie session_token)"| SERVER
+    SERVER -->|"DEEPCORD_STORAGE=mysql"| MYSQL
+    SERVER -->|"DEEPCORD_STORAGE=json"| JSON
     SERVER -->|"Anexos e Materiais"| DISK
     SERVER -->|"/ia -> /api/generate (phi3)"| OLLAMA
     SERVER -->|"/orq e /api/orq/upload"| ORQ
     ORQ -->|"Tool Calling /api/chat e /api/generate"| OLLAMA
     ORQ -->|"Busca RAG"| DISK
-    SERVER -->|"Transcrição de áudio/vídeo"| WHISPER
+    SERVER -->|"Transcrição assincrona to_thread"| WHISPER
 ```
 
 ### Fluxo de Comunicação e IA
-1. **HTTP + WebSocket**: o login, cadastro, painel admin, consulta de modelos Ollama, listagem de materiais e upload direto para o orquestrador ocorrem via HTTP REST; mensagens em sala, DMs, criação/gestão de salas, arquivos no chat, agenda, disciplinas e perfil trafegam via JSON no WebSocket `/ws`.
-2. **IA Direta (`/ia`)**: o servidor consulta `/api/generate` no Ollama (modelo padrão `phi3`, selecionável dinamicamente na interface) e publica a resposta no chat como o usuário `IA DeepCord`.
-3. **Orquestrador Multi-Agente (`/orq`)**: o módulo `server/orchestrator.py` envia a solicitação ao modelo `refinedneuro/refinedtoolcallv5-3b` via `/api/chat` com *tool calling* estruturado, decidindo automaticamente entre `buscar_arquivos` (RAG em `server/conhecimento/`), `consultar_especialista` (`qwen2.5-coder`, `llava-phi3` ou `phi3`) ou `responder_direto`, sintetizando a resposta como `Orquestrador`.
+1. **HTTP + WebSocket**: o login (`session_token` `HttpOnly`), cadastro, painel admin (`admin_token` `HttpOnly` com TTL), consulta de modelos Ollama, listagem de materiais e upload direto para o orquestrador ocorrem via HTTP REST; mensagens em sala (isoladas por membresia no `broadcast`), DMs, criação/gestão de salas, arquivos no chat, agenda, disciplinas e perfil trafegam via JSON no WebSocket `/ws`.
+2. **Arquitetura Modular (`src/deepcord/`)**: o pacote `src/deepcord/` organiza configuração por ambiente (`config.py`), segurança PBKDF2 (`security.py`), modelos de domínio (`domain/`), camada de persistência unificada via *Repository Pattern* (`repositories/` para `mysql` e `json`), serviços (`sessions.py`, `files.py`), hub/dispatcher WebSocket (`ws/`), middlewares HTTP (`api/middlewares.py`) e a factory `create_app()` (`app.py`).
+3. **IA Direta (`/ia`)**: o servidor consulta `/api/generate` no Ollama (modelo padrão `phi3`, selecionável por requisição sem mutar o modelo global) e publica a resposta no chat como `IA DeepCord`.
+4. **Orquestrador Multi-Agente (`/orq`)**: o módulo `server/orchestrator.py` envia a solicitação ao modelo `refinedneuro/refinedtoolcallv5-3b` via `/api/chat` com *tool calling* estruturado e parser JSON balanceado, decidindo automaticamente entre `buscar_arquivos` (RAG restrito a `server/conhecimento/`), `consultar_especialista` (allowlist: `qwen2.5-coder`, `llava-phi3` ou `phi3`) ou `responder_direto`, sintetizando a resposta como `Orquestrador`.
 
 ---
 
@@ -103,9 +104,10 @@ flowchart LR
 - **Perfil do Usuário**: edição de nome de exibição, foto de perfil em Base64 (redimensionada via Canvas no cliente), alteração de senha e alternância entre **tema claro e escuro** (disponível nas configurações do `/chat`).
 
 ### Painel Administrativo e Segurança
-- **Autenticação e Registro**: hash de senhas com SHA-256, sessões administrativas protegidas por cookie `HttpOnly` (`admin_token`, duração de 3600s), estrutura para tokens de login automático e códigos de recuperação (`users` / `recovery_codes` no banco) e fluxo de solicitação de redefinição de senha (`POST /api/reset-password`, com notificação aos administradores).
-- **Painel Admin (`/admin` e `/admin/login`)**: gestão completa de usuários (criar, listar, redefinir senha, excluir), gestão de salas (criar, listar, excluir), acompanhamento de status online e endpoint de diagnóstico de clientes conectados (`/api/debug/clients`).
-- **Logs de Segurança**: registro de eventos de login, logout, falhas de autenticação, cadastros, solicitações de recuperação e alterações de senha na tabela `security_logs` (presente no esquema MySQL e integrada ao servidor base `server/server.py`).
+- **Autenticação e Registro**: hash de senhas com **PBKDF2-HMAC-SHA256** com salt (`server/security_utils.py` e `src/deepcord/security.py`, com rehash transparente de hashes SHA-256 legados), cookies `HttpOnly` e `SameSite=Lax` (`session_token` para usuários/WebSocket e `admin_token` para `/admin` com TTL no servidor), bloqueio de escalação `is_admin` em `/api/register` e fluxo de solicitação de redefinição de senha (`POST /api/reset-password`, com notificação aos administradores online).
+- **Segurança de Transporte, Arquivos e Frontend**: isolamento de `broadcast` por membresia da sala, proteção contra Path Traversal (`safe_resolve_under` / `.is_relative_to()`), allowlist de extensões com download seguro (`Content-Disposition: attachment`, `nosniff`, `CSP: sandbox`), headers de segurança (`X-Frame-Options: DENY`, `Referrer-Policy`) e sanitização contra Stored XSS (`tokens.css` + `js/common.js`).
+- **Painel Admin (`/admin` e `/admin/login`)**: gestão completa de usuários (criar, listar, redefinir senha com revogação de sessão, excluir), gestão de salas (criar, listar, excluir) e acompanhamento de status online.
+- **Logs de Segurança**: registro de eventos de login, logout, falhas de autenticação, cadastros, solicitações de recuperação e alterações de senha na tabela `security_logs`.
 
 ---
 
@@ -134,11 +136,11 @@ flowchart LR
 
 | Camada | Tecnologias e Versões |
 | :--- | :--- |
-| **Backend** | Python 3.10+, `aiohttp==3.9.1` (HTTP + WebSockets), `asyncio` |
-| **Banco de Dados** | MySQL 5.7+ (`mysql-connector-python==8.2.0`), MySQL Workbench (`bd/deepcord.mwb`), persistência alternativa em JSON (`server/user_data.json`) |
-| **IA, RAG & Mídia** | Ollama HTTP API (`/api/tags`, `/api/generate`, `/api/chat`) com `phi3`, `refinedneuro/refinedtoolcallv5-3b`, `qwen2.5-coder`, `llava-phi3`; opcionais: `pymupdf4llm` / `pypdf` (PDF), `python-docx` (Word), `faster-whisper` (`small`, CPU `int8`, transcrição em português) |
-| **Frontend** | HTML5, CSS3 (temas claro/escuro), JavaScript Vanilla (WebSockets API, `localStorage`, Canvas API, Web `Notification` API) |
-| **Infraestrutura & Ferramentas** | Docker, Docker Compose, Bash (`start_server.sh`), Git e GitHub, VS Code |
+| **Backend** | Python 3.10+, `aiohttp>=3.10.0` (HTTP + WebSockets), `asyncio` |
+| **Banco de Dados** | MySQL 8.4 (`mysql-connector-python>=8.4.0`), MySQL Workbench (`bd/deepcord.mwb`), persistência alternativa em JSON atômico (`server/user_data.json`) |
+| **IA, RAG & Mídia** | Ollama HTTP API (`/api/tags`, `/api/generate`, `/api/chat`) com `phi3`, `refinedneuro/refinedtoolcallv5-3b`, `qwen2.5-coder`, `llava-phi3`; opcionais: `pymupdf4llm` / `pypdf` (PDF), `python-docx` (Word), `faster-whisper` (`small`, CPU `int8`, transcrição em português via `asyncio.to_thread`) |
+| **Frontend** | HTML5 semântico (WCAG 2.2 AA), CSS3 com Design System (`tokens.css`, tema claro/escuro funcional), JavaScript modular (`js/common.js`, WebSockets API com reconexão exponencial, Canvas API, Web `Notification` API) |
+| **Qualidade & Infraestrutura** | `pytest`, `pytest-asyncio`, GitHub Actions CI (`.github/workflows/ci.yml`), Docker (`server/Dockerfile`), Docker Compose (`mysql:8.4`), Bash (`start_server.sh`) |
 
 ---
 
@@ -147,13 +149,11 @@ flowchart LR
 
 O repositório contém diferentes pontos de entrada Python que refletem a evolução do projeto e opções de persistência:
 
-| Arquivo | Persistência | IA (`/ia`) e Orquestrador (`/orq`) | Painel Admin & Produtividade | Indicação de Uso |
+| Ponto de Entrada | Persistência | IA (`/ia`) e Orquestrador (`/orq`) | Painel Admin & Produtividade | Indicação de Uso |
 | :--- | :--- | :--- | :--- | :--- |
-| `server/server_admin.py` | MySQL 5.7+ (`database.py`) | Sim (completo) | Sim (completo) | **Principal (com MySQL)** — versão completa com banco relacional |
-| `server/server_admin2.py` | JSON local (`server/user_data.json`) | Sim (completo) | Sim (completo) | **Principal (sem MySQL)** — ideal para testes rápidos locais |
-| `server/server_admin_comentado.py` | MySQL 5.7+ (`database.py`) | Sim | Sim | Versão comentada para estudo/revisão do `server_admin.py` |
-| `server/server_admin2_comentado.py` | JSON local (`server/user_data.json`) | Sim | Sim | Versão comentada para estudo/revisão do `server_admin2.py` |
-| `server/server_ollama.py` e `server/server_fixed.py` | Em memória | IA direta (`/ia`) | Não (apenas chat/salas) | Protótipos anteriores focados na integração com Ollama |
+| `python -m deepcord` (`src/deepcord/`) | Unificado via `DEEPCORD_STORAGE` (`json` ou `mysql`) | Planejado (em integração) | Sim (completo + middlewares de segurança) | **Arquitetura modular recomendada** — Repository Pattern, WS Hub/Dispatcher e DI |
+| `server/server_admin.py` | MySQL 8.4 (`database.py`) | Sim (completo) | Sim (completo) | **Servidor legado consolidado (MySQL)** — inclui suporte a IA e Orquestrador |
+| `server/server_admin2.py` | JSON atômico (`server/user_data.json`) | Sim (completo) | Sim (completo) | **Servidor legado consolidado (JSON)** — testes locais rápidos com IA/Orquestrador |
 | `server/server.py` (e cópia `server.py` na raiz) | MySQL (`database.py`) | Não | Não (CLI) | Servidor base com argumentos de linha de comando, usado pelo `start_server.sh` |
 
 ---
@@ -163,30 +163,38 @@ O repositório contém diferentes pontos de entrada Python que refletem a evolu�
 
 ```text
 deepcord/
-├── bd/                                # Dumps SQL individuais das tabelas, diagrama MySQL Workbench (deepcord.mwb) e arquivo bd-deepcord.zip
-├── nbproject/                         # Metadados auxiliares de projeto NetBeans (project.properties)
+├── .github/workflows/ci.yml           # Pipeline de CI (compileall, pytest, Node JS check, Dockerfile)
+├── bd/                                # Dumps SQL individuais das tabelas do chat e diagrama ER (deepcord.mwb)
 ├── server/
-│   ├── public/                        # Frontend estático (index.html, login.html, chat.html, admin.html, admin_login.html, CSS/JS e imagens em images/)
-│   ├── database.py                    # Camada de acesso e inicialização automática das 9 tabelas no MySQL
-│   ├── orchestrator.py                # Orquestrador multi-agente com RAG, visão computacional e delegação de modelos
-│   ├── server_admin.py                # Servidor completo (MySQL + Painel Admin + Agenda/Disciplinas/Materiais + IA + Orquestrador)
-│   ├── server_admin2.py               # Servidor completo com persistência em JSON (sem MySQL)
-│   ├── server_admin_comentado.py      # Versão comentada do server_admin.py
-│   ├── server_admin2_comentado.py     # Versão comentada do server_admin2.py
-│   ├── server_ollama.py               # Versão simplificada em memória focada na integração com Ollama
-│   ├── server_fixed.py                # Versão intermediária em memória com Ollama
+│   ├── public/                        # Frontend (tokens.css, js/common.js, style.css, login.css, *.html e images/)
+│   ├── Dockerfile                     # Imagem Python 3.12-slim não-root para o servidor
+│   ├── database.py                    # Camada de acesso MySQL (9 tabelas, PBKDF2, contagem agregada)
+│   ├── security_utils.py              # Hashing PBKDF2-HMAC-SHA256 com salt e tokens seguros
+│   ├── orchestrator.py                # Orquestrador multi-agente com RAG restrito e parser JSON balanceado
+│   ├── server_admin.py                # Servidor completo (MySQL + Painel Admin + IA + Orquestrador)
+│   ├── server_admin2.py               # Servidor completo com persistência atômica em JSON (sem MySQL)
 │   ├── server.py                      # Servidor base HTTP + WebSocket com parâmetros CLI (usado pelo start_server.sh)
 │   ├── websocket_handler.py           # Handler WebSocket auxiliar do servidor base
-│   ├── websocket_handler_simple.py    # Cópia simplificada do handler WebSocket auxiliar
-│   ├── user_data.json                 # Estado inicial/exemplo de persistência JSON usado pelo server_admin2.py
-│   └── requirements.txt               # Dependências Python principais (aiohttp, mysql-connector-python)
-├── src/                               # Estrutura base de pacote Python (__init__.py)
-├── tests/                             # Diretório reservado para testes automatizados (__init__.py)
-├── server.py                          # Cópia na raiz do servidor base (padrão de banco: bancodedados)
-├── docker-compose.yml                 # Orquestração de containers (mysql-server e definição de chat-server)
-├── init.sql                           # Script SQL de criação base do banco `chat_system` (6 tabelas) e dados iniciais
-├── start_server.sh                    # Script Bash auxiliar para subir `server/server.py` em rede local com Docker MySQL
-├── pyproject.toml                     # Metadados do projeto Python (Hatchling)
+│   ├── user_data.json                 # Estado inicial sintético de persistência JSON
+│   └── requirements.txt               # Dependências Python principais
+├── src/
+│   └── deepcord/                      # Pacote modular principal
+│       ├── __main__.py                # Entrypoint CLI (`python -m deepcord`)
+│       ├── app.py                     # App Factory (`create_app`) com DI e rotas HTTP/WS
+│       ├── config.py                  # Configuração via variáveis de ambiente (`DeepCordConfig`)
+│       ├── security.py                # Utilitários criptográficos PBKDF2
+│       ├── api/middlewares.py         # Middlewares HTTP (headers de segurança)
+│       ├── domain/models.py           # Modelos de domínio tipados
+│       ├── repositories/              # Repository Pattern (`base.py`, `mysql.py`, `json_store.py`, `factory.py`)
+│       ├── services/                  # Sessões (`sessions.py`) e validação/upload de arquivos (`files.py`)
+│       └── ws/                        # `hub.py` (broadcast isolado por sala) e `dispatcher.py`
+├── tests/                             # Suíte automatizada `pytest` (unitários, segurança, E2E modular e A11y)
+├── server.py                          # Cópia na raiz do servidor base
+├── docker-compose.yml                 # Orquestração dos containers `mysql:8.4` (healthcheck) e `chat-server`
+├── init.sql                           # Script SQL completo das 9 tabelas e seeds iniciais
+├── start_server.sh                    # Script Bash auxiliar para subir `server/server.py` em rede local
+├── .env.example                       # Modelo de variáveis de ambiente (`DEEPCORD_*` e `MYSQL_*`)
+├── pyproject.toml                     # Metadados PEP 621, extras (`[rag]`, `[audio]`, `[dev]`) e config pytest
 ├── .gitignore                         # Arquivos ignorados pelo Git
 └── README.md                          # Documentação do projeto
 ```
@@ -305,34 +313,34 @@ erDiagram
 <a id="api-protocolo"></a>
 ## Referência da API HTTP e Protocolo WebSocket
 
-### API REST (`server_admin.py` / `server_admin2.py`)
+### API REST (`src/deepcord/` e `server/server_admin*.py`)
 
 | Categoria | Método | Rota | Autenticação | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
-| **Autenticação** | `POST` | `/api/login` | Pública | Autentica usuário comum |
-| **Autenticação** | `POST` | `/api/register` | Pública | Cadastra novo usuário |
+| **Autenticação** | `POST` | `/api/login` | Pública | Autentica usuário e define cookie `HttpOnly` `session_token` |
+| **Autenticação** | `POST` | `/api/logout` | Cookie sessão | Encerra sessão do usuário (`src/deepcord/`) |
+| **Autenticação** | `POST` | `/api/register` | Pública | Cadastra novo usuário comum (`is_admin` sempre `false`) |
 | **Autenticação** | `POST` | `/api/reset-password` | Pública | Notifica administradores online via WebSocket sobre pedido de redefinição de senha |
 | **Salas & Status** | `GET` | `/api/status` | Pública | Retorna status do servidor e disponibilidade do Ollama |
-| **Salas & Status** | `GET` | `/api/rooms/public` | Pública | Lista salas com membros e contagem de mensagens *(disponível em `server_admin.py`)* |
-| **Salas & Status** | `GET` | `/api/debug/clients` | Pública | Lista clientes WebSocket ativos (endpoint de diagnóstico) |
+| **Salas & Status** | `GET` | `/api/rooms/public` | Cookie sessão | Lista salas visíveis ao usuário autenticado (oculta privadas de não-membros) |
 | **IA & RAG** | `GET` | `/api/ollama/models` | Pública | Lista modelos disponíveis no Ollama local |
-| **IA & RAG** | `GET` | `/api/folders` | Pública | Lista subpastas disponíveis em `server/conhecimento/` |
-| **IA & RAG** | `POST` | `/api/orq/upload` | Pública | Envia documento, imagem, áudio ou vídeo para análise direta pelo Orquestrador |
-| **Materiais & Arquivos** | `GET` | `/api/materials` | Pública | Lista a estrutura de arquivos de estudo em `server/conhecimento/` |
-| **Materiais & Arquivos** | `GET` | `/api/materials/file/{path}` | Pública | Faz download/visualização de um material específico |
-| **Materiais & Arquivos** | `GET` | `/uploads/{filename}` | Pública | Faz download/visualização de arquivo enviado no chat |
-| **Painel Admin** | `POST` | `/admin/api/login` | Credenciais admin | Inicia sessão administrativa (define cookie `HttpOnly` `admin_token`) |
+| **IA & RAG** | `GET` | `/api/folders` | Cookie sessão | Lista subpastas disponíveis em `server/conhecimento/` |
+| **IA & RAG** | `POST` | `/api/orq/upload` | Cookie sessão | Envia documento, imagem, áudio ou vídeo para análise pelo Orquestrador (exige membresia na sala) |
+| **Materiais & Arquivos** | `GET` | `/api/materials` | Cookie sessão | Lista a estrutura de arquivos de estudo em `server/conhecimento/` |
+| **Materiais & Arquivos** | `GET` | `/api/materials/file/{path}` | Cookie sessão | Faz download seguro (`attachment` + `nosniff`) de um material específico |
+| **Materiais & Arquivos** | `GET` | `/uploads/{filename}` | Cookie sessão | Faz download seguro (`attachment` + `nosniff` + `CSP: sandbox`) de arquivo enviado no chat |
+| **Painel Admin** | `POST` | `/admin/api/login` | Credenciais admin | Inicia sessão administrativa (cookie `HttpOnly` `admin_token` com TTL) |
 | **Painel Admin** | `POST` | `/admin/api/logout` | Cookie admin | Encerra sessão administrativa |
 | **Painel Admin** | `GET` | `/admin/api/verify` | Cookie admin | Verifica se a sessão administrativa atual é válida |
 | **Painel Admin** | `GET` | `/api/users` | Cookie admin | Lista todos os usuários cadastrados |
 | **Painel Admin** | `GET` | `/api/rooms` | Cookie admin | Lista todas as salas com contagem de mensagens |
-| **Painel Admin** | `POST` | `/api/admin/users` | Cookie admin | Cria usuário via painel administrativo |
-| **Painel Admin** | `POST` | `/api/admin/password` | Cookie admin | Redefine a senha de um usuário |
-| **Painel Admin** | `POST` | `/api/admin/delete` | Cookie admin | Exclui um usuário |
-| **Painel Admin** | `POST` | `/api/admin/rooms` | Cookie admin | Cria uma sala via painel administrativo |
+| **Painel Admin** | `POST` | `/api/admin/users` | Cookie admin | Cria usuário (comum ou admin) via painel administrativo |
+| **Painel Admin** | `POST` | `/api/admin/password` | Cookie admin | Redefine a senha de um usuário e revoga suas sessões ativas |
+| **Painel Admin** | `POST` | `/api/admin/delete` | Cookie admin | Exclui um usuário e revoga suas sessões ativas |
+| **Painel Admin** | `POST` | `/api/admin/rooms` | Cookie admin | Cria uma sala (pública ou privada) via painel administrativo |
 | **Painel Admin** | `POST` | `/api/admin/rooms/delete` | Cookie admin | Exclui uma sala (exceto `geral`) |
 
-### Eventos WebSocket (`/ws?username=<usuario>`)
+### Eventos WebSocket (`/ws`, autenticado via cookie `session_token`)
 
 | Grupo | Tipos de Mensagem (`type`) |
 | :--- | :--- |
@@ -349,20 +357,23 @@ erDiagram
 
 ### Pré-requisitos
 - **Python 3.10+** instalado
-- **MySQL 5.7+** (local ou via Docker) — *opcional se utilizar o modo JSON (`server_admin2.py`)*
+- **MySQL 8.4** (local ou via Docker) — *opcional se utilizar o modo JSON (`DEEPCORD_STORAGE=json` ou `server_admin2.py`)*
 - **Ollama** instalado e em execução em `http://localhost:11434` — *necessário apenas para os recursos de IA (`/ia` e `/orq`)*
 
-### 1. Clonar o repositório e instalar dependências Python
+### 1. Clonar o repositório, configurar ambiente e instalar dependências
 
 ```bash
 git clone https://github.com/mdlos/deepcord.git
-cd deepcord/server
-pip install -r requirements.txt
+cd deepcord
+cp .env.example .env
+pip install -e ".[dev]"
 ```
 
-Para habilitar leitura de PDFs, documentos Word e transcrição de áudio/vídeo no orquestrador, instale também as dependências opcionais:
+Para instalar apenas as dependências principais ou habilitar extras de RAG, áudio e desenvolvimento:
 
 ```bash
+pip install -r server/requirements.txt
+# Opcionais para PDF/Word/Áudio:
 pip install pymupdf4llm pypdf python-docx faster-whisper
 ```
 
@@ -379,38 +390,38 @@ Para usar a busca RAG e a aba **Materiais**, adicione seus arquivos de estudo (`
 
 ### 3. Iniciar o servidor
 
-> **Importante:** execute os comandos do servidor sempre **a partir da pasta `server/`**, pois os caminhos para `public/`, `uploads/`, `conhecimento/` e `user_data.json` são resolvidos de forma relativa ao diretório atual.
-
-#### Opção A — Versão completa com MySQL (`server_admin.py`)
-1. Certifique-se de que o MySQL está em execução e que o banco de dados alvo existe.
-2. Verifique e ajuste as credenciais de conexão em `server/database.py` (padrões atuais no código: `host="127.0.0.1"`, `port=3306`, `user="usuario"`, `password="senha"`, `database="bancodedados"`).
-   - *Dica:* se subir o MySQL pelo `docker-compose.yml`, o banco criado automaticamente é `chat_system`. Basta alterar `database="chat_system"` em `server/database.py` (ou criar o schema `bancodedados` no MySQL) e deixar o próprio `database.py` criar todas as 9 tabelas e os usuários padrão na primeira execução (evitando conflito com hashes antigos do `init.sql`).
-3. *(Opcional)* Teste a conexão com o MySQL:
-   ```bash
-   cd server
-   python3 database.py
-   ```
-4. Inicie o servidor:
-   ```bash
-   cd server
-   python3 server_admin.py
-   ```
-
-#### Opção B — Versão rápida sem MySQL, usando JSON (`server_admin2.py`)
-Ideal para testes rápidos sem configurar banco de dados (persiste os dados em `server/user_data.json`):
+#### Opção A — Pacote modular (`src/deepcord/`)
+Selecione o backend de persistência via `DEEPCORD_STORAGE` (`json` ou `mysql`) e demais variáveis do `.env.example`:
 
 ```bash
-cd server
-python3 server_admin2.py
+DEEPCORD_STORAGE=json PYTHONPATH=src:server python3 -m deepcord
 ```
 
-#### Opção C — Subindo o MySQL com Docker Compose
+*(No Windows PowerShell: `$env:DEEPCORD_STORAGE="json"; $env:PYTHONPATH="src;server"; python -m deepcord`.)*
+
+#### Opção B — Docker Compose completo (`mysql:8.4` + `server/Dockerfile`)
+Com o `.env` configurado a partir de `.env.example`:
 
 ```bash
-docker compose up -d mysql-server
+docker compose up -d --build
 ```
 
-*(O `docker-compose.yml` expõe o MySQL 5.7 na porta `3306` com banco `chat_system`, usuário `usuario` e senha `senha`. Como o serviço `chat-server` referencia um `server/Dockerfile` ainda não presente no repositório, suba apenas o serviço `mysql-server` via Compose e execute `server_admin.py` localmente.)*
+*(O `docker-compose.yml` sobe o `mysql:8.4` com `healthcheck` e inicialização automática via `init.sql`, seguido pelo serviço `chat-server` construído com `server/Dockerfile`.)*
+
+#### Opção C — Servidores diretos em `server/` (`server_admin.py` e `server_admin2.py`)
+> **Importante:** ao executar diretamente os scripts dentro de `server/`, rode os comandos **a partir da pasta `server/`**, pois os caminhos para `public/`, `uploads/`, `conhecimento/` e `user_data.json` são resolvidos de forma relativa ao diretório atual.
+
+- **Com MySQL (`server_admin.py`):** configure `DEEPCORD_DB_HOST`, `DEEPCORD_DB_PORT`, `DEEPCORD_DB_USER`, `DEEPCORD_DB_PASSWORD` e `DEEPCORD_DB_NAME` (padrão `chat_system`) e execute:
+  ```bash
+  cd server
+  python3 database.py   # teste opcional de conexão
+  python3 server_admin.py
+  ```
+- **Sem MySQL, usando JSON atômico (`server_admin2.py`):**
+  ```bash
+  cd server
+  python3 server_admin2.py
+  ```
 
 #### Opção D — Inicialização em rede local com `start_server.sh` (`server/server.py`)
 Para iniciar o servidor base em rede local com detecção automática do IP:
@@ -423,7 +434,15 @@ Para iniciar o servidor base em rede local com detecção automática do IP:
 
 O `server/server.py` também aceita argumentos diretamente via CLI: `-p/--port`, `--host`, `--db-host`, `-u/--db-user`, `-P/--db-password` e `-d/--db-name`.
 
-### 4. Acessar a aplicação
+### 4. Executar testes automatizados e CI
+
+```bash
+python -m pytest -v
+```
+
+O workflow `.github/workflows/ci.yml` executa automaticamente `compileall`, verificação de sintaxe JS com Node, validação do `server/Dockerfile` e toda a suíte `pytest` em pushes e pull requests para `main` e `dev`.
+
+### 5. Acessar a aplicação
 
 - **Dashboard Inicial:** `http://localhost:8081`
 - **Login / Cadastro:** `http://localhost:8081/login`

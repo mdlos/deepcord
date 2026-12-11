@@ -3,38 +3,40 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login Admin - Chat System</title>
-    
-<link rel="stylesheet" href="login.css">
+    <title>Login Admin - DeepCord</title>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="login.css">
 </head>
 <body>
-    <div class="login-container">
+    <button type="button" class="theme-toggle" id="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema" title="Alternar tema">🌙</button>
+
+    <main class="login-container">
         <div class="login-box">
             <div class="login-header">
-                <div class="icon">👑</div>
+                <div class="icon" aria-hidden="true">👑</div>
                 <h1>Painel Administrativo</h1>
                 <div class="subtitle">Acesso restrito a administradores</div>
                 <div class="badge">🔒 Área Segura</div>
             </div>
-            
-            <div id="message" class="message"></div>
-            
+
+            <div id="message" class="message" role="alert" aria-live="assertive"></div>
+
             <form id="login-form">
                 <div class="form-group">
                     <label for="username">👤 Usuário</label>
-                    <input type="text" id="username" placeholder="Digite seu usuário" required autofocus>
+                    <input type="text" id="username" placeholder="Digite seu usuário" required autofocus autocomplete="username">
                 </div>
                 <div class="form-group">
                     <label for="password">🔑 Senha</label>
-                    <input type="password" id="password" placeholder="Digite sua senha" required>
+                    <input type="password" id="password" placeholder="Digite sua senha" required autocomplete="current-password">
                 </div>
                 <button type="submit" class="btn-login" id="login-btn">Entrar no Painel</button>
             </form>
-            
+
             <div class="back-link">
                 <a href="/">← Voltar para o início</a>
             </div>
-            
+
             <div class="security-info">
                 <span class="dot"></span>
                 <span>Conexão segura</span>
@@ -42,24 +44,29 @@
                 <span>🔐 Autenticação necessária</span>
             </div>
         </div>
-    </div>
+    </main>
 
+    <script src="js/common.js"></script>
     <script>
         const baseUrl = window.location.origin;
+        initTheme();
 
+        let messageTimer = null;
         function showMessage(text, type) {
             const msg = document.getElementById('message');
+            if (!msg) return;
             msg.textContent = text;
             msg.className = `message show ${type}`;
-            setTimeout(() => { msg.classList.remove('show'); }, 5000);
+            if (messageTimer) clearTimeout(messageTimer);
+            messageTimer = setTimeout(() => { msg.classList.remove('show'); }, 5000);
         }
 
         document.getElementById('login-form').addEventListener('submit', async function(e) {
             e.preventDefault();
-            
+
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
-            
+
             if (!username || !password) {
                 showMessage('Preencha todos os campos', 'error');
                 return;
@@ -75,7 +82,7 @@
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`
                 });
-                
+
                 const data = await response.json();
 
                 if (data.success) {
@@ -109,13 +116,6 @@
             }
         }
         checkSession();
-
-        // Enter para submit
-        document.getElementById('password').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                document.getElementById('login-form').dispatchEvent(new Event('submit'));
-            }
-        });
     </script>
 </body>
 </html>
