@@ -1,0 +1,158 @@
+/* ============================================
+   DEEPCORD DESIGN TOKENS — WCAG 2.2 AA
+   ============================================ */
+:root {
+    color-scheme: light;
+
+    /* Semantic Surfaces */
+    --bg-canvas: #f3f4f6;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f8fafc;
+    --bg-bubble-own: #d8f3e5;
+    --bg-bubble-other: #ffffff;
+
+    /* Semantic Foregrounds */
+    --fg-primary: #111827;
+    --fg-secondary: #4b5563;
+    --fg-on-accent: #ffffff;
+
+    /* Borders & Accents */
+    --border-subtle: #cbd5e1;
+    --accent: #007a60;
+    --accent-hover: #00614c;
+    --accent-light: rgba(0, 122, 96, 0.12);
+    --danger: #b91c1c;
+    --danger-soft: rgba(185, 28, 28, 0.12);
+    --success: #15803d;
+    --success-soft: rgba(21, 128, 61, 0.12);
+    --warning: #b45309;
+    --warning-soft: rgba(180, 83, 9, 0.12);
+    --focus-ring: #0369a1;
+
+    /* Legacy Aliases */
+    --bg-page: var(--bg-canvas);
+    --bg-primary: var(--bg-canvas);
+    --bg-card: var(--bg-surface);
+    --bg-sidebar: var(--bg-surface);
+    --bg-chat: var(--bg-canvas);
+    --bg-input: var(--bg-elevated);
+    --bg-hover: var(--bg-elevated);
+    --text-primary: var(--fg-primary);
+    --text-secondary: var(--fg-secondary);
+    --text-tertiary: var(--fg-secondary);
+    --border-color: var(--border-subtle);
+    --accent-dark: var(--accent-hover);
+
+    /* Chat Bubble Aliases */
+    --msg-own-bg: var(--bg-bubble-own);
+    --msg-own-text: var(--fg-primary);
+    --msg-other-bg: var(--bg-bubble-other);
+    --msg-other-text: var(--fg-primary);
+    --msg-system-bg: rgba(17, 24, 39, 0.06);
+    --msg-ai-bg: rgba(109, 40, 217, 0.08);
+    --msg-ai-border: #6d28d9;
+    --msg-orq-bg: rgba(0, 122, 96, 0.08);
+    --msg-orq-border: var(--accent);
+}
+
+[data-theme="dark"],
+body.dark-theme {
+    color-scheme: dark;
+
+    /* Semantic Surfaces */
+    --bg-canvas: #0f172a;
+    --bg-surface: #172133;
+    --bg-elevated: #1f2c42;
+    --bg-bubble-own: #0f3d33;
+    --bg-bubble-other: #1f2c42;
+
+    /* Semantic Foregrounds */
+    --fg-primary: #f1f5f9;
+    --fg-secondary: #a3b3c6;
+    --fg-on-accent: #06281e;
+
+    /* Borders & Accents */
+    --border-subtle: #334155;
+    --accent: #10b981;
+    --accent-hover: #34d399;
+    --accent-light: rgba(16, 185, 129, 0.16);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.16);
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.16);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.16);
+    --focus-ring: #38bdf8;
+
+    /* Chat Bubble Aliases */
+    --msg-system-bg: rgba(241, 245, 249, 0.08);
+    --msg-ai-bg: rgba(139, 92, 246, 0.16);
+    --msg-ai-border: #a78bfa;
+    --msg-orq-bg: rgba(16, 185, 129, 0.12);
+    --msg-orq-border: var(--accent);
+}
+
+/* Global Accessible Focus Ring */
+:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+/* Screen-reader utility */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Shared Toast Region */
+.dc-toast-region {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(360px, calc(100vw - 32px));
+    pointer-events: none;
+}
+
+.dc-toast {
+    pointer-events: auto;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--bg-surface);
+    color: var(--fg-primary);
+    border: 1px solid var(--border-subtle);
+    border-left: 4px solid var(--accent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.dc-toast-error {
+    border-left-color: var(--danger);
+}
+
+.dc-toast-success {
+    border-left-color: var(--success);
+}
+
+/* Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

@@ -3,13 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Painel Administrativo - Chat System</title>
+    <title>Painel Administrativo - DeepCord</title>
+    <link rel="stylesheet" href="tokens.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-            background: #0f0f0f;
-            color: #e0e0e0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: var(--bg-canvas);
+            color: var(--fg-primary);
             min-height: 100vh;
         }
         
@@ -23,31 +24,32 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 20px 0;
-            border-bottom: 1px solid rgba(255,255,255,0.05);
-            margin-bottom: 30px;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            margin-bottom: 24px;
             flex-wrap: wrap;
             gap: 15px;
         }
         
         .admin-header h1 {
             font-size: 24px;
-            background: linear-gradient(135deg, #fbbf24, #f59e0b);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            color: var(--fg-primary);
         }
         
         .admin-header .user-info {
             display: flex;
             align-items: center;
-            gap: 15px;
+            gap: 12px;
             font-size: 14px;
-            color: #888;
+            color: var(--fg-secondary);
+            flex-wrap: wrap;
         }
         
         .admin-header .user-info .badge {
-            background: #fbbf24;
-            color: #0f0f0f;
+            background: var(--accent-light);
+            color: var(--accent);
             padding: 4px 12px;
             border-radius: 20px;
             font-size: 12px;
@@ -55,44 +57,51 @@
         }
         
         .admin-header .logout-btn {
+            min-height: 40px;
             padding: 8px 16px;
-            background: rgba(248,113,113,0.15);
-            color: #f87171;
-            border: none;
+            background: var(--danger-soft);
+            color: var(--danger);
+            border: 1px solid var(--danger);
             border-radius: 8px;
             cursor: pointer;
-            transition: all 0.3s;
+            transition: all 0.2s;
             font-size: 13px;
+            font-weight: 600;
         }
         
         .admin-header .logout-btn:hover {
-            background: rgba(248,113,113,0.25);
+            opacity: 0.9;
         }
         
         .admin-header .back-btn {
-            color: #888;
+            min-height: 40px;
+            display: inline-flex;
+            align-items: center;
+            color: var(--fg-primary);
             text-decoration: none;
             padding: 8px 16px;
-            border: 1px solid rgba(255,255,255,0.08);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
             border-radius: 8px;
-            transition: all 0.3s;
+            transition: all 0.2s;
+            font-size: 13px;
+            font-weight: 500;
         }
         
         .admin-header .back-btn:hover {
-            background: rgba(255,255,255,0.05);
-            color: #e0e0e0;
+            border-color: var(--accent);
         }
         
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 15px;
-            margin-bottom: 30px;
+            margin-bottom: 24px;
         }
         
         .stat-card {
-            background: rgba(255,255,255,0.03);
-            border: 1px solid rgba(255,255,255,0.06);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
             border-radius: 12px;
             padding: 20px;
             text-align: center;
@@ -101,12 +110,12 @@
         .stat-card .number {
             font-size: 28px;
             font-weight: 700;
-            color: #fbbf24;
+            color: var(--accent);
         }
         
         .stat-card .label {
             font-size: 13px;
-            color: #666;
+            color: var(--fg-secondary);
             margin-top: 4px;
         }
         
@@ -114,31 +123,33 @@
             display: flex;
             gap: 4px;
             margin-bottom: 20px;
-            background: rgba(255,255,255,0.03);
+            background: var(--bg-surface);
             border-radius: 12px;
             padding: 4px;
-            border: 1px solid rgba(255,255,255,0.06);
+            border: 1px solid var(--border-subtle);
         }
         
         .tabs button {
             flex: 1;
+            min-height: 42px;
             padding: 10px 20px;
             background: transparent;
             border: none;
-            color: #888;
+            color: var(--fg-secondary);
             cursor: pointer;
             border-radius: 8px;
             font-size: 14px;
-            transition: all 0.3s;
+            font-weight: 600;
+            transition: all 0.2s;
         }
         
         .tabs button.active {
-            background: rgba(251,191,36,0.15);
-            color: #fbbf24;
+            background: var(--accent-light);
+            color: var(--accent);
         }
         
         .tabs button:hover {
-            background: rgba(255,255,255,0.05);
+            background: var(--bg-elevated);
         }
         
         .tab-content {
@@ -147,7 +158,7 @@
         
         .tab-content.active {
             display: block;
-            animation: fadeIn 0.3s ease;
+            animation: fadeIn 0.2s ease;
         }
         
         @keyframes fadeIn {
@@ -163,42 +174,40 @@
         }
         
         .admin-actions button {
+            min-height: 40px;
             padding: 10px 20px;
-            background: rgba(255,255,255,0.05);
-            border: 1px solid rgba(255,255,255,0.08);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
             border-radius: 8px;
-            color: #e0e0e0;
+            color: var(--fg-primary);
             cursor: pointer;
-            transition: all 0.3s;
+            transition: all 0.2s;
             font-size: 14px;
+            font-weight: 500;
         }
         
         .admin-actions button:hover {
-            background: rgba(255,255,255,0.1);
+            background: var(--bg-elevated);
         }
         
         .admin-actions button.primary {
-            background: #fbbf24;
-            color: #0f0f0f;
-            border-color: #fbbf24;
+            background: var(--accent);
+            color: var(--fg-on-accent);
+            border-color: var(--accent);
         }
         
         .admin-actions button.primary:hover {
-            background: #f59e0b;
+            background: var(--accent-hover);
         }
         
         .admin-actions button.danger {
-            color: #f87171;
-            border-color: rgba(248,113,113,0.2);
-        }
-        
-        .admin-actions button.danger:hover {
-            background: rgba(248,113,113,0.1);
+            color: var(--danger);
+            border-color: var(--danger);
         }
         
         .table-container {
-            background: rgba(255,255,255,0.02);
-            border: 1px solid rgba(255,255,255,0.06);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
             border-radius: 12px;
             overflow: hidden;
             overflow-x: auto;
@@ -211,47 +220,49 @@
         }
         
         thead {
-            background: rgba(255,255,255,0.03);
+            background: var(--bg-elevated);
         }
         
         th {
             padding: 14px 16px;
             text-align: left;
             font-size: 13px;
-            color: #888;
-            font-weight: 500;
-            border-bottom: 1px solid rgba(255,255,255,0.06);
+            color: var(--fg-secondary);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-subtle);
         }
         
         td {
             padding: 12px 16px;
-            border-bottom: 1px solid rgba(255,255,255,0.04);
+            border-bottom: 1px solid var(--border-subtle);
             font-size: 14px;
+            color: var(--fg-primary);
         }
         
         tr:hover {
-            background: rgba(255,255,255,0.02);
+            background: var(--bg-elevated);
         }
         
         .status-badge {
             padding: 2px 10px;
             border-radius: 12px;
             font-size: 12px;
+            font-weight: 600;
         }
         
         .status-badge.online {
-            background: rgba(74,222,128,0.15);
-            color: #4ade80;
+            background: var(--success-soft);
+            color: var(--success);
         }
         
         .status-badge.offline {
-            background: rgba(248,113,113,0.1);
-            color: #f87171;
+            background: var(--danger-soft);
+            color: var(--danger);
         }
         
         .status-badge.admin {
-            background: rgba(251,191,36,0.15);
-            color: #fbbf24;
+            background: var(--accent-light);
+            color: var(--accent);
         }
         
         .action-buttons {
@@ -261,8 +272,10 @@
         }
         
         .action-buttons button {
+            min-width: 40px;
+            min-height: 36px;
             padding: 4px 12px;
-            border: none;
+            border: 1px solid var(--border-subtle);
             border-radius: 6px;
             cursor: pointer;
             font-size: 12px;
@@ -270,21 +283,13 @@
         }
         
         .action-buttons .edit-btn {
-            background: rgba(251,191,36,0.15);
-            color: #fbbf24;
-        }
-        
-        .action-buttons .edit-btn:hover {
-            background: rgba(251,191,36,0.25);
+            background: var(--accent-light);
+            color: var(--accent);
         }
         
         .action-buttons .delete-btn {
-            background: rgba(248,113,113,0.15);
-            color: #f87171;
-        }
-        
-        .action-buttons .delete-btn:hover {
-            background: rgba(248,113,113,0.25);
+            background: var(--danger-soft);
+            color: var(--danger);
         }
         
         .modal {
@@ -307,22 +312,22 @@
         }
         
         .modal-content {
-            background: #1a1a2e;
+            background: var(--bg-surface);
             padding: 30px;
             border-radius: 16px;
             max-width: 450px;
             width: 100%;
-            border: 1px solid rgba(255,255,255,0.06);
+            border: 1px solid var(--border-subtle);
         }
         
         .modal-content h2 {
             margin-bottom: 10px;
             font-size: 20px;
-            color: #e0e0e0;
+            color: var(--fg-primary);
         }
         
         .modal-content p {
-            color: #888;
+            color: var(--fg-secondary);
             margin-bottom: 20px;
             font-size: 14px;
         }
@@ -331,16 +336,16 @@
             width: 100%;
             padding: 10px 14px;
             margin: 8px 0;
-            background: rgba(255,255,255,0.05);
-            border: 1px solid rgba(255,255,255,0.08);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
             border-radius: 8px;
-            color: #e0e0e0;
+            color: var(--fg-primary);
             font-size: 14px;
         }
         
         .modal-content input:focus {
             outline: none;
-            border-color: #fbbf24;
+            border-color: var(--accent);
         }
         
         .modal-content .modal-actions {
@@ -351,47 +356,40 @@
         }
         
         .modal-content button {
+            min-height: 40px;
             padding: 10px 20px;
             border: none;
             border-radius: 8px;
             cursor: pointer;
             font-size: 14px;
+            font-weight: 600;
             transition: all 0.2s;
         }
         
         .modal-content .btn-primary {
-            background: #fbbf24;
-            color: #0f0f0f;
+            background: var(--accent);
+            color: var(--fg-on-accent);
         }
         
         .modal-content .btn-primary:hover {
-            background: #f59e0b;
+            background: var(--accent-hover);
         }
         
         .modal-content .btn-danger {
-            background: #f87171;
-            color: white;
+            background: var(--danger);
+            color: #ffffff;
         }
         
         .modal-content .btn-secondary {
-            background: rgba(255,255,255,0.05);
-            color: #888;
+            background: var(--bg-elevated);
+            color: var(--fg-primary);
+            border: 1px solid var(--border-subtle);
         }
         
-        .modal-content .btn-secondary:hover {
-            background: rgba(255,255,255,0.1);
-        }
-        
-        .loading {
+        .loading, .empty-state {
             text-align: center;
-            padding: 30px;
-            color: #666;
-        }
-        
-        .empty-state {
-            text-align: center;
-            padding: 40px;
-            color: #555;
+            padding: 36px;
+            color: var(--fg-secondary);
         }
         
         .empty-state .icon {
@@ -443,19 +441,21 @@
 </head>
 <body>
     <div class="admin-container">
-        <div class="admin-header">
+        <header class="admin-header">
             <div>
                 <h1>👑 Painel Administrativo</h1>
-                <div style="font-size:13px;color:#666;margin-top:4px;">Gerenciamento do sistema</div>
+                <div class="subtitle" style="font-size:13px;margin-top:4px;">Gerenciamento do sistema</div>
             </div>
             <div class="user-info">
                 <span id="admin-user">admin</span>
                 <span class="badge">👑 Admin</span>
-                <button class="logout-btn" onclick="logout()">🚪 Sair</button>
+                <button type="button" id="theme-btn" class="theme-toggle" onclick="toggleTheme()" aria-label="Alternar tema" title="Alternar tema">🌙</button>
+                <button type="button" class="logout-btn" onclick="logout()">🚪 Sair</button>
                 <a href="/chat" class="back-btn">← Voltar ao Chat</a>
             </div>
-        </div>
+        </header>
         
+        <main>
         <div class="stats-grid" id="stats-grid">
             <div class="stat-card">
                 <div class="number" id="total-users">0</div>
@@ -475,13 +475,13 @@
             </div>
         </div>
         
-        <div class="tabs">
-            <button class="active" onclick="switchTab('users')">👥 Usuários</button>
-            <button onclick="switchTab('rooms')">🏠 Salas</button>
+        <div class="tabs" role="tablist" aria-label="Seções administrativas">
+            <button type="button" role="tab" aria-selected="true" aria-controls="tab-users" class="active" onclick="switchTab('users')">👥 Usuários</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="tab-rooms" onclick="switchTab('rooms')">🏠 Salas</button>
         </div>
         
         <!-- Aba Usuários -->
-        <div class="tab-content active" id="tab-users">
+        <div class="tab-content active" id="tab-users" role="tabpanel">
             <div class="admin-actions">
                 <button class="primary" onclick="refreshUsers()">🔄 Atualizar</button>
                 <button onclick="showCreateUser()">➕ Novo Usuário</button>
@@ -508,7 +508,7 @@
         </div>
         
         <!-- Aba Salas -->
-        <div class="tab-content" id="tab-rooms">
+        <div class="tab-content" id="tab-rooms" role="tabpanel">
             <div class="admin-actions">
                 <button class="primary" onclick="refreshRooms()">🔄 Atualizar</button>
                 <button onclick="showCreateRoom()">➕ Nova Sala</button>
@@ -532,6 +532,7 @@
                 </table>
             </div>
         </div>
+        </main>
     </div>
     
     <!-- Modal: Editar Usuário -->
@@ -617,12 +618,14 @@
         </div>
     </div>
 
+    <script src="js/common.js"></script>
     <script>
         const username = new URLSearchParams(window.location.search).get('username') || 'admin';
         const baseUrl = window.location.origin;
         let currentTab = 'users';
         let rooms = [];
         let cachedUsers = [];
+        initTheme();
 
         function escapeHtml(text) {
             if (text === null || text === undefined) return '';
@@ -663,7 +666,11 @@
         
         function switchTab(tab) {
             currentTab = tab;
-            document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.textContent.includes(tab === 'users' ? 'Usuários' : 'Salas')));
+            document.querySelectorAll('.tabs button').forEach(b => {
+                const active = b.textContent.includes(tab === 'users' ? 'Usuários' : 'Salas');
+                b.classList.toggle('active', active);
+                b.setAttribute('aria-selected', String(active));
+            });
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
             document.getElementById(`tab-${tab}`).classList.add('active');
             
@@ -847,7 +854,7 @@
         function editUser(username) {
             document.getElementById('edit-username').value = username;
             document.getElementById('edit-password').value = '';
-            document.getElementById('edit-modal').classList.add('show');
+            openModal('edit-modal');
         }
         
         async function saveUser() {
@@ -888,7 +895,7 @@
             document.getElementById('create-password').value = '';
             document.getElementById('create-email').value = '';
             document.getElementById('create-admin').checked = false;
-            document.getElementById('create-modal').classList.add('show');
+            openModal('create-modal');
         }
         
         async function createUser() {
@@ -965,7 +972,7 @@
         
         function showResetPassword() {
             document.getElementById('reset-username').value = '';
-            document.getElementById('reset-modal').classList.add('show');
+            openModal('reset-modal');
         }
         
         async function requestReset() {
@@ -1002,7 +1009,7 @@
         function showCreateRoom() {
             document.getElementById('create-room-name').value = '';
             document.getElementById('create-room-private').checked = false;
-            document.getElementById('create-room-modal').classList.add('show');
+            openModal('create-room-modal');
         }
         
         async function createRoom() {
@@ -1070,15 +1077,10 @@
         // ============================================
         // MODAL
         // ============================================
-        
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('show');
-        }
-        
         document.querySelectorAll('.modal').forEach(modal => {
             modal.addEventListener('click', (e) => {
                 if (e.target === modal) {
-                    modal.classList.remove('show');
+                    closeModal(modal.id);
                 }
             });
         });

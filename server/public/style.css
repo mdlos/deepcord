@@ -1,72 +1,230 @@
 /* ============================================
-   TEMA WHATSAPP WEB - GERAL (HOME, CHAT, ADMIN)
+   DEEPCORD THEME OVERRIDES — WCAG 2.2 AA
    ============================================ */
-:root {
-    --bg-page: #dbd8d4;
-    --bg-card: #ffffff;
-    --bg-chat: #dbd8d4;
-    --text-primary: #111b21;
-    --text-secondary: #667781;
-    --border-color: #e9edef;
-    --accent: #00a884;
-    --accent-hover: #008f6f;
-}
-
 body {
-    font-family: "Segoe UI", Helvetica, Arial, sans-serif !important;
-    background-color: var(--bg-page) !important;
-    color: var(--text-primary) !important;
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--fg-primary);
 }
 
-.sidebar, .topbar, .chat-list, .chat-header, .input-area, .stat-card, .hero, .group-card, .meetings-table, .table-container, .admin-container, .admin-header {
-    background-color: var(--bg-card) !important;
-    border: 1px solid var(--border-color) !important;
-    box-shadow: none !important;
+.sidebar,
+.topbar,
+.chat-list,
+.chat-header,
+.input-area,
+.stat-card,
+.hero,
+.group-card,
+.meetings-table,
+.table-container,
+.admin-header,
+.modal-content,
+.event-card,
+.discipline-card {
+    background-color: var(--bg-surface);
+    border-color: var(--border-subtle);
+    color: var(--fg-primary);
 }
 
-.btn-primary, .send-btn, .btn-ai, .group-btn, .admin-actions button.primary {
-    background-color: var(--accent) !important;
-    color: white !important;
-    border: none !important;
+.topbar,
+.chat-header,
+.input-area,
+.sidebar,
+.chat-list {
+    border-color: var(--border-subtle);
 }
 
-.btn-primary:hover, .send-btn:hover, .group-btn:hover { background-color: var(--accent-hover) !important; }
-
-.chat-area, .messages { background-color: var(--bg-chat) !important; }
-.msg.own { background-color: #d9fdd3 !important; color: var(--text-primary) !important; }
-.msg.other, .msg.ai { background-color: #ffffff !important; color: var(--text-primary) !important; }
-
-h1, h2, h3, th, td, .stat-value, .section-title, .group-name { color: var(--text-primary) !important; }
-p, .label, .stat-label, .subtitle, .time, .group-meta { color: var(--text-secondary) !important; }
-
-#theme-btn, .theme-toggle, .server-status { display: none !important; }
-
-/* Força a cor de fundo do chat */
-.chat-area, .messages {
-    background-color: #dbd8d4 !important;
+.search-box,
+.topbar-search,
+.chat-list-search input,
+.input-wrapper,
+.modal-content input,
+.modal-content select,
+.modal-content textarea {
+    background-color: var(--bg-elevated);
+    border-color: var(--border-subtle);
+    color: var(--fg-primary);
 }
 
-/* Força a nova cor de fundo geral */
-body {
-    background-color: #dbd8d4 !important;
+.btn-primary,
+.send-btn,
+.btn-ai,
+.group-btn:hover,
+.admin-actions button.primary,
+.btn-mini {
+    background-color: var(--accent);
+    color: var(--fg-on-accent);
+    border-color: var(--accent);
 }
 
-/* ============================================
-   CORES DO TEMA ESCURO (MODO DARK)
-   ============================================ */
-body.dark-theme {
-    /* Esta é a cor exata do fundo do chat no modo escuro */
-    --bg-page: #111b21 !important;      /* Fundo geral escuro */
-    --bg-card: #202c33 !important;      /* Cards e menus escuros */
-    --bg-chat: #0b141a !important;      /* Fundo do chat escuro */
-    --bg-input: #2a3942 !important;     /* Inputs escuros */
-    --text-primary: #e9edef !important; /* Texto claro */
-    --text-secondary: #8696a0 !important; /* Texto secundário */
-    --border-color: #222d34 !important; /* Bordas escuras */
+.btn-primary:hover,
+.send-btn:hover,
+.btn-ai:hover,
+.admin-actions button.primary:hover,
+.btn-mini:hover {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
 }
 
-/* Força o body escuro a usar a cor correta */
-body.dark-theme {
-    background-color: #111b21 !important;
-    color: #e9edef !important;
+.btn-secondary {
+    background-color: var(--bg-elevated);
+    color: var(--fg-primary);
+    border: 1px solid var(--border-subtle);
+}
+
+.btn-secondary:hover {
+    background-color: var(--bg-surface);
+}
+
+.btn-danger {
+    background-color: var(--danger);
+    color: #ffffff;
+}
+
+.group-btn {
+    background-color: var(--bg-elevated);
+    color: var(--fg-primary);
+    border: 1px solid var(--border-subtle);
+}
+
+.chat-area,
+.messages {
+    background-color: var(--bg-canvas);
+}
+
+.messages::before {
+    background: var(--bg-canvas);
+}
+
+.msg.own {
+    background: var(--bg-bubble-own);
+    color: var(--fg-primary);
+}
+
+.msg.own .sender,
+.msg.own .time,
+.msg.own .file-attachment .file-size {
+    color: var(--fg-secondary);
+}
+
+.msg.own .file-attachment {
+    background: rgba(0, 0, 0, 0.08);
+}
+
+.msg.own .file-attachment .download-icon {
+    color: var(--accent);
+}
+
+.msg.other {
+    background: var(--bg-bubble-other);
+    color: var(--fg-primary);
+}
+
+.msg.ai {
+    background: var(--msg-ai-bg);
+    border-left-color: var(--msg-ai-border);
+    color: var(--fg-primary);
+}
+
+.msg.orchestrator {
+    background: var(--msg-orq-bg);
+    border-left-color: var(--msg-orq-border);
+    color: var(--fg-primary);
+}
+
+h1, h2, h3, th, td,
+.stat-value,
+.section-title,
+.group-name,
+.chat-header .info .name,
+.chat-list-item .item-name {
+    color: var(--fg-primary);
+}
+
+p,
+.label,
+.stat-label,
+.subtitle,
+.time,
+.group-meta,
+.chat-header .info .members,
+.chat-list-item .item-last {
+    color: var(--fg-secondary);
+}
+
+.nav-item.active,
+.bottom-nav-item.active,
+.tab-selector button.active {
+    background: var(--accent-light);
+    color: var(--accent);
+}
+
+.topbar-icon-btn,
+.theme-toggle {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-elevated);
+    color: var(--fg-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.topbar-icon-btn:hover,
+.theme-toggle:hover {
+    background-color: var(--bg-surface);
+    border-color: var(--accent);
+}
+
+/* Status & Typing Indicators */
+.ws-status-banner {
+    padding: 8px 16px;
+    background-color: var(--warning-soft);
+    color: var(--fg-primary);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: center;
+}
+
+.typing-indicator {
+    padding: 4px 20px 6px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+    background-color: var(--bg-canvas);
+    min-height: 22px;
+}
+
+.alert-banner {
+    padding: 16px 20px;
+    border-radius: 12px;
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger);
+    color: var(--fg-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.alert-banner .btn-primary {
+    width: auto;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    border: none;
+    cursor: pointer;
+}
+
+.alert-banner[hidden],
+.ws-status-banner[hidden],
+.typing-indicator[hidden] {
+    display: none;
 }

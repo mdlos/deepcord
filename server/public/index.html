@@ -4,22 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DeepCord - Início</title>
+<link rel="stylesheet" href="tokens.css">
 <style>
 /* ============================================
-   VARIÁVEIS DE TEMA
+   LAYOUT E ESPAÇAMENTO
    ============================================ */
 :root {
-    --bg-primary: #f5f7fa;
-    --bg-card: #ffffff;
-    --bg-sidebar: #ffffff;
-    --bg-hover: #f0f2f5;
-    --text-primary: #1a1a2e;
-    --text-secondary: #6b7280;
-    --text-tertiary: #9ca3af;
-    --border-color: #e5e7eb;
-    --accent: #4facfe;
-    --accent-dark: #2b8be0;
-    --accent-light: rgba(79,172,254,0.1);
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
     --radius-sm: 8px;
@@ -27,16 +17,8 @@
     --radius-lg: 16px;
     --sidebar-width: 240px;
 }
-body.dark-theme {
-    --bg-primary: #0f0f14;
-    --bg-card: #1a1a24;
-    --bg-sidebar: #14141c;
-    --bg-hover: #1f1f2a;
-    --text-primary: #e5e7eb;
-    --text-secondary: #9ca3af;
-    --text-tertiary: #6b7280;
-    --border-color: #2a2a38;
-    --accent-light: rgba(79,172,254,0.15);
+body.dark-theme,
+[data-theme="dark"] {
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
 }
@@ -289,7 +271,7 @@ input { font-family: inherit; }
     overflow: hidden;
 }
 .hero .hero-text { flex: 1; min-width: 0; }
-.hero .hero-text h2 {
+.hero .hero-text h1 {
     font-size: 22px;
     font-weight: 700;
     margin-bottom: 4px;
@@ -610,8 +592,8 @@ input { font-family: inherit; }
         font-size: 13px;
     }
     .search-box input { font-size: 13px; }
-    .topbar-icon-btn { width: 36px; height: 36px; font-size: 16px; }
-    .topbar-avatar { width: 34px; height: 34px; font-size: 13px; }
+    .topbar-icon-btn { min-width: 40px; min-height: 40px; width: 40px; height: 40px; font-size: 16px; }
+    .topbar-avatar { width: 38px; height: 38px; font-size: 13px; }
     
     .content {
         padding: 14px 14px 90px;
@@ -625,7 +607,7 @@ input { font-family: inherit; }
         width: 50px; height: 50px;
         font-size: 20px;
     }
-    .hero .hero-text h2 { font-size: 17px; }
+    .hero .hero-text h1 { font-size: 17px; }
     .hero .hero-text p { font-size: 12px; }
     
     .stats-grid {
@@ -760,25 +742,25 @@ input { font-family: inherit; }
     </aside>
 
     <!-- MAIN -->
-    <div class="main">
+    <main class="main">
         <!-- TOPBAR -->
-        <div class="topbar">
-            <button class="menu-btn" onclick="toggleSidebar()" aria-label="Menu">☰</button>
+        <header class="topbar">
+            <button type="button" class="menu-btn" onclick="toggleSidebar()" aria-label="Abrir menu">☰</button>
             <div class="search-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="search-input" placeholder="Buscar grupos, disciplinas ou membros...">
+                <span class="search-icon" aria-hidden="true">🔍</span>
+                <input type="text" id="search-input" aria-label="Buscar grupos, disciplinas ou membros" placeholder="Buscar grupos, disciplinas ou membros...">
             </div>
             <div class="topbar-right">
-                <button class="topbar-icon-btn" onclick="toggleTheme()" title="Alternar tema" id="theme-btn">
+                <button type="button" class="topbar-icon-btn" onclick="toggleTheme()" title="Alternar tema" aria-label="Alternar tema" id="theme-btn">
                     🌙
                 </button>
-                <button class="topbar-icon-btn" title="Notificações">
+                <button type="button" class="topbar-icon-btn" title="Notificações" aria-label="Notificações" onclick="showToast('Sem novas notificações', 'info')">
                     🔔
                     <span class="dot" id="notif-dot" style="display:none;"></span>
                 </button>
-                <div class="topbar-avatar" id="topbar-avatar" onclick="navigate('profile')">U</div>
+                <button type="button" class="topbar-avatar" id="topbar-avatar" onclick="navigate('profile')" aria-label="Abrir perfil">U</button>
             </div>
-        </div>
+        </header>
 
         <!-- CONTENT -->
         <div class="content">
@@ -787,15 +769,15 @@ input { font-family: inherit; }
                 <div class="hero">
                     <div class="hero-avatar" id="hero-avatar">👤</div>
                     <div class="hero-text">
-                        <h2 id="hero-greeting">Olá, Usuário!</h2>
+                        <h1 id="hero-greeting">Olá, Usuário!</h1>
                         <p>Bem-vindo de volta ao DeepCord.</p>
                     </div>
-                    <div class="hero-side" onclick="navigate('groups')">
+                    <button type="button" class="hero-side" onclick="navigate('groups')">
                         <div class="hero-side-text">
                             Seus grupos de estudo mais ativos
                         </div>
-                        <span class="arrow">›</span>
-                    </div>
+                        <span class="arrow" aria-hidden="true">›</span>
+                    </button>
                 </div>
 
                 <!-- STATS -->
@@ -834,9 +816,13 @@ input { font-family: inherit; }
                 <section class="section">
                     <div class="section-header">
                         <div class="section-title">Seus grupos de estudo</div>
-                        <button class="section-link" onclick="navigate('groups')">
+                        <button type="button" class="section-link" onclick="navigate('groups')">
                             Ver todos <span>→</span>
                         </button>
+                    </div>
+                    <div id="groups-error" class="alert-banner" role="alert" hidden>
+                        <p id="groups-error-text">Não foi possível carregar seus grupos de estudo.</p>
+                        <button type="button" class="btn-primary" onclick="loadData()">Tentar novamente</button>
                     </div>
                     <div class="groups-grid" id="groups-grid">
                         <div class="empty-state" style="grid-column: 1/-1;">
@@ -851,7 +837,7 @@ input { font-family: inherit; }
                 <section class="section">
                     <div class="section-header">
                         <div class="section-title">Próximos encontros</div>
-                        <button class="section-link" onclick="navigate('calendar')">
+                        <button type="button" class="section-link" onclick="navigate('calendar')">
                             Ver calendário <span>→</span>
                         </button>
                     </div>
@@ -877,35 +863,36 @@ input { font-family: inherit; }
                 </section>
             </div>
         </div>
-    </div>
+    </main>
 </div>
 
 <!-- BOTTOM NAV (mobile) -->
-<nav class="bottom-nav">
+<nav class="bottom-nav" aria-label="Navegação móvel">
     <div class="bottom-nav-items">
-        <div class="bottom-nav-item active" onclick="navigate('home')">
-            <span class="icon">🏠</span>
+        <button type="button" class="bottom-nav-item active" onclick="navigate('home')">
+            <span class="icon" aria-hidden="true">🏠</span>
             <span>Início</span>
-        </div>
-        <div class="bottom-nav-item" onclick="navigate('groups')">
-            <span class="icon">👥</span>
+        </button>
+        <button type="button" class="bottom-nav-item" onclick="navigate('groups')">
+            <span class="icon" aria-hidden="true">👥</span>
             <span>Grupos</span>
-        </div>
-        <div class="bottom-nav-item" onclick="navigate('calendar')">
-            <span class="icon">📅</span>
+        </button>
+        <button type="button" class="bottom-nav-item" onclick="navigate('calendar')">
+            <span class="icon" aria-hidden="true">📅</span>
             <span>Calendário</span>
-        </div>
-        <div class="bottom-nav-item" onclick="navigate('chat')">
-            <span class="icon">💬</span>
+        </button>
+        <button type="button" class="bottom-nav-item" onclick="navigate('chat')">
+            <span class="icon" aria-hidden="true">💬</span>
             <span>Chat</span>
-        </div>
-        <div class="bottom-nav-item" onclick="navigate('settings')">
-            <span class="icon">⚙️</span>
+        </button>
+        <button type="button" class="bottom-nav-item" onclick="navigate('settings')">
+            <span class="icon" aria-hidden="true">⚙️</span>
             <span>Mais</span>
-        </div>
+        </button>
     </div>
 </nav>
 
+<script src="js/common.js"></script>
 <script>
 // ============================================
 // CONFIG E ESTADO
@@ -923,24 +910,7 @@ localStorage.setItem('last_username', username);
 // ============================================
 // TEMA
 // ============================================
-let currentTheme = localStorage.getItem('chat_theme') || 'light';
-applyTheme(currentTheme);
-
-function applyTheme(theme) {
-    currentTheme = theme;
-    if (theme === 'dark') {
-        document.body.classList.add('dark-theme');
-        document.getElementById('theme-btn').textContent = '☀️';
-    } else {
-        document.body.classList.remove('dark-theme');
-        document.getElementById('theme-btn').textContent = '🌙';
-    }
-    localStorage.setItem('chat_theme', theme);
-}
-
-function toggleTheme() {
-    applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
-}
+initTheme();
 
 // ============================================
 // PERFIL
@@ -1027,37 +997,47 @@ document.getElementById('search-input').addEventListener('input', function(e) {
 // ============================================
 // CARREGAR DADOS
 // ============================================
+function showGroupsError(message) {
+    const errBox = document.getElementById('groups-error');
+    const errText = document.getElementById('groups-error-text');
+    if (errText) errText.textContent = message || 'Não foi possível carregar os grupos.';
+    if (errBox) errBox.hidden = false;
+    const grid = document.getElementById('groups-grid');
+    if (grid) grid.innerHTML = '';
+    updateStats([]);
+    renderMeetings([]);
+}
+
 async function loadData() {
+    const errBox = document.getElementById('groups-error');
+    if (errBox) errBox.hidden = true;
+
     try {
         const response = await fetch(`${baseUrl}/api/rooms/public`);
-        const data = await response.json();
-        
-        let userGroups = [];
-        if (data.success && Array.isArray(data.rooms)) {
-            userGroups = data.rooms.filter(r => 
-                !r.members || r.members.includes(username) || r.owner === username
-            );
+        if (!response.ok) {
+            if (response.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+            throw new Error(`HTTP ${response.status}`);
         }
-        
+        const data = await response.json();
+        if (!data || !data.success || !Array.isArray(data.rooms)) {
+            showGroupsError((data && data.message) || 'Erro ao carregar os grupos de estudo.');
+            return;
+        }
+
+        const userGroups = data.rooms.filter(r =>
+            !r.members || r.members.includes(username) || r.owner === username
+        );
+
         renderGroups(userGroups);
         updateStats(userGroups);
         renderMeetings(userGroups);
     } catch (err) {
         console.error('Erro ao carregar dados:', err);
-        // Fallback com dados de exemplo
-        const mock = getMockGroups();
-        renderGroups(mock);
-        updateStats(mock);
-        renderMeetings(mock);
+        showGroupsError('Não foi possível conectar ao servidor para carregar seus grupos.');
     }
-}
-
-function getMockGroups() {
-    return [
-        { name: 'Programação I', member_count: 8, members: [username], is_private: false },
-        { name: 'Cálculo Diferencial e Integral', member_count: 12, members: [username], is_private: false },
-        { name: 'Banco de Dados I', member_count: 10, members: [username], is_private: false }
-    ];
 }
 
 function renderGroups(groups) {
@@ -1091,7 +1071,7 @@ function renderGroups(groups) {
                         <span>👥</span>
                         <span>${memberCount} membro${memberCount !== 1 ? 's' : ''}</span>
                     </div>
-                    <button class="group-btn">Entrar no grupo</button>
+                    <button type="button" class="group-btn">Entrar no grupo</button>
                 </div>
             </div>
         `;

@@ -4,100 +4,132 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DeepCord - Login</title>
-
+<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="login.css">
 </head>
 <body class="login-page">
-<button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Alternar tema">🌙</button>
+<button type="button" class="theme-toggle" id="theme-btn" onclick="toggleTheme()" title="Alternar tema" aria-label="Alternar tema">🌙</button>
 
-<div class="login-container">
+<main class="login-container">
     <div class="login-box">
-        <div class="login-brand">
-            <div class="logo">💬</div>
-            <h1>DeepCord</h1>
-            <p class="subtitle">Comunicação e estudo em tempo real</p>
-        </div>
+        <div class="message" id="message" role="alert" aria-live="assertive"></div>
 
-        <div class="message" id="message"></div>
+        <section id="login-panel" aria-labelledby="login-heading">
+            <div class="login-brand">
+                <div class="logo" aria-hidden="true">💬</div>
+                <h1 id="login-heading">DeepCord</h1>
+                <p class="subtitle">Comunicação e estudo em tempo real</p>
+            </div>
 
-        <form id="login-form" onsubmit="handleLogin(event)">
-            <div class="form-group">
-                <label for="username">Usuário</label>
-                <div class="input-wrap">
-                    <span class="input-icon">👤</span>
-                    <input type="text" id="username" placeholder="Digite seu usuário" required autofocus autocomplete="username">
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label for="username">Usuário</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">👤</span>
+                        <input type="text" id="username" placeholder="Digite seu usuário" required autofocus autocomplete="username">
+                    </div>
                 </div>
-            </div>
-            <div class="form-group">
-                <label for="password">Senha</label>
-                <div class="input-wrap">
-                    <span class="input-icon">🔑</span>
-                    <input type="password" id="password" placeholder="Digite sua senha" required autocomplete="current-password">
-                    <button type="button" class="toggle-pwd" onclick="togglePassword()" id="toggle-pwd">👁️</button>
+                <div class="form-group">
+                    <label for="password">Senha</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">🔑</span>
+                        <input type="password" id="password" placeholder="Digite sua senha" required autocomplete="current-password">
+                        <button type="button" class="toggle-pwd" onclick="togglePassword()" id="toggle-pwd" aria-label="Mostrar senha" aria-pressed="false">👁️</button>
+                    </div>
                 </div>
+
+                <div class="form-options">
+                    <label>
+                        <input type="checkbox" id="remember"> Lembrar-me
+                    </label>
+                    <a href="#" onclick="forgotPassword(event)">Esqueceu a senha?</a>
+                </div>
+
+                <button type="submit" class="btn-primary" id="login-btn">
+                    Entrar
+                </button>
+            </form>
+
+            <div class="login-footer">
+                Não tem conta? <a href="#" onclick="showRegister(event)">Registre-se</a>
+            </div>
+        </section>
+
+        <section id="register-panel" aria-labelledby="register-heading" hidden>
+            <div class="login-brand">
+                <div class="logo" aria-hidden="true">💬</div>
+                <h1 id="register-heading">Criar Conta</h1>
+                <p class="subtitle">Cadastre-se no DeepCord</p>
             </div>
 
-            <div class="form-options">
-                <label>
-                    <input type="checkbox" id="remember"> Lembrar-me
-                </label>
-                <a href="#" onclick="forgotPassword(event)">Esqueceu a senha?</a>
+            <form id="register-form" onsubmit="handleRegister(event)">
+                <div class="form-group">
+                    <label for="reg-username">Usuário</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">👤</span>
+                        <input type="text" id="reg-username" placeholder="Escolha um usuário" required autocomplete="username">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="reg-email">Email (opcional)</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">📧</span>
+                        <input type="email" id="reg-email" placeholder="seu@email.com" autocomplete="email">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="reg-password">Senha</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">🔑</span>
+                        <input type="password" id="reg-password" placeholder="Mínimo 6 caracteres" required minlength="6" autocomplete="new-password">
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary" id="register-btn">Criar conta</button>
+            </form>
+
+            <div class="login-footer">
+                Já tem conta? <a href="#" onclick="backToLogin(event)">Fazer login</a>
             </div>
-
-            <button type="submit" class="btn-primary" id="login-btn">
-                Entrar
-            </button>
-        </form>
-
-        <div class="login-footer">
-            Não tem conta? <a href="#" onclick="showRegister(event)">Registre-se</a>
-        </div>
+        </section>
 
         <div class="server-status">
             <span class="dot" id="server-dot"></span>
             <span id="server-status">Verificando servidor...</span>
         </div>
     </div>
-</div>
+</main>
 
+<script src="js/common.js"></script>
 <script>
 // ============================================
-// CONFIG
+// CONFIG E TEMA
 // ============================================
 const baseUrl = window.location.origin;
-
-// ============================================
-// TEMA
-// ============================================
-let currentTheme = localStorage.getItem('chat_theme') || 'light';
-applyTheme(currentTheme);
-
-function applyTheme(theme) {
-    currentTheme = theme;
-    document.body.classList.toggle('dark-theme', theme === 'dark');
-    document.getElementById('theme-toggle').textContent = theme === 'dark' ? '☀️' : '🌙';
-    localStorage.setItem('chat_theme', theme);
-}
-function toggleTheme() { applyTheme(currentTheme === 'dark' ? 'light' : 'dark'); }
+initTheme();
 
 // ============================================
 // MENSAGENS
 // ============================================
+let messageTimer = null;
 function showMessage(text, type) {
     const m = document.getElementById('message');
+    if (!m) return;
     m.className = `message show ${type}`;
     m.textContent = text;
-    setTimeout(() => m.classList.remove('show'), 5000);
+    if (messageTimer) clearTimeout(messageTimer);
+    messageTimer = setTimeout(() => m.classList.remove('show'), 5000);
 }
 
 // ============================================
 // VERIFICAR SERVIDOR
 // ============================================
 async function checkServer() {
+    const dot = document.getElementById('server-dot');
+    const txt = document.getElementById('server-status');
+    if (!dot || !txt) return;
+
     try {
         const r = await fetch(`${baseUrl}/api/status`, { cache: 'no-store' });
-        const dot = document.getElementById('server-dot');
-        const txt = document.getElementById('server-status');
         if (r.ok) {
             dot.classList.remove('offline');
             txt.textContent = 'Servidor online';
@@ -106,8 +138,8 @@ async function checkServer() {
             txt.textContent = 'Servidor indisponível';
         }
     } catch {
-        document.getElementById('server-dot').classList.add('offline');
-        document.getElementById('server-status').textContent = 'Servidor indisponível';
+        dot.classList.add('offline');
+        txt.textContent = 'Servidor indisponível';
     }
 }
 checkServer();
@@ -119,12 +151,17 @@ setInterval(checkServer, 15000);
 function togglePassword() {
     const pwd = document.getElementById('password');
     const btn = document.getElementById('toggle-pwd');
+    if (!pwd || !btn) return;
     if (pwd.type === 'password') {
         pwd.type = 'text';
         btn.textContent = '🙈';
+        btn.setAttribute('aria-label', 'Ocultar senha');
+        btn.setAttribute('aria-pressed', 'true');
     } else {
         pwd.type = 'password';
         btn.textContent = '👁️';
+        btn.setAttribute('aria-label', 'Mostrar senha');
+        btn.setAttribute('aria-pressed', 'false');
     }
 }
 
@@ -184,43 +221,14 @@ async function handleLogin(e) {
 // ============================================
 function showRegister(e) {
     if (e) e.preventDefault();
-
-    const container = document.querySelector('.login-box');
-    container.innerHTML = `
-        <div class="login-brand">
-            <div class="logo">💬</div>
-            <h1>Criar Conta</h1>
-            <p class="subtitle">Cadastre-se no DeepCord</p>
-        </div>
-        <div class="message" id="message"></div>
-        <form id="register-form" onsubmit="handleRegister(event)">
-            <div class="form-group">
-                <label for="reg-username">Usuário</label>
-                <div class="input-wrap">
-                    <span class="input-icon">👤</span>
-                    <input type="text" id="reg-username" placeholder="Escolha um usuário" required autofocus>
-                </div>
-            </div>
-            <div class="form-group">
-                <label for="reg-email">Email (opcional)</label>
-                <div class="input-wrap">
-                    <span class="input-icon">📧</span>
-                    <input type="email" id="reg-email" placeholder="seu@email.com">
-                </div>
-            </div>
-            <div class="form-group">
-                <label for="reg-password">Senha</label>
-                <div class="input-wrap">
-                    <span class="input-icon">🔑</span>
-                    <input type="password" id="reg-password" placeholder="Mínimo 6 caracteres" required minlength="6">
-                </div>
-            </div>
-            <button type="submit" class="btn-primary" id="register-btn">Criar conta</button>
-        </form>
-        <div class="login-footer">
-            Já tem conta? <a href="#" onclick="backToLogin(event)">Fazer login</a>
-        </div>
-    `;
+    const loginPanel = document.getElementById('login-panel');
+    const regPanel = document.getElementById('register-panel');
+    if (loginPanel) loginPanel.hidden = true;
+    if (regPanel) regPanel.hidden = false;
+    const msg = document.getElementById('message');
+    if (msg) msg.classList.remove('show');
+    const regUser = document.getElementById('reg-username');
+    if (regUser) regUser.focus();
 }
 
 async function handleRegister(e) {
@@ -247,6 +255,8 @@ async function handleRegister(e) {
 
         if (data.success) {
             showMessage('Conta criada! Faça login.', 'success');
+            btn.innerHTML = original;
+            btn.disabled = false;
             setTimeout(() => backToLogin(), 1200);
         } else {
             showMessage(data.message || 'Erro ao registrar', 'error');
@@ -262,7 +272,12 @@ async function handleRegister(e) {
 
 function backToLogin(e) {
     if (e) e.preventDefault();
-    location.reload();
+    const loginPanel = document.getElementById('login-panel');
+    const regPanel = document.getElementById('register-panel');
+    if (regPanel) regPanel.hidden = true;
+    if (loginPanel) loginPanel.hidden = false;
+    const userField = document.getElementById('username');
+    if (userField) userField.focus();
 }
 
 // ============================================

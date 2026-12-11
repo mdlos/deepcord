@@ -2,35 +2,14 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DeepCord - Chat</title>
+<link rel="stylesheet" href="tokens.css">
 <style>
 /* ============================================
-   TEMA (CLARO E ESCURO)
+   LAYOUT E ESPAÇAMENTO
    ============================================ */
 :root {
-    --bg-primary: #f5f7fa;
-    --bg-card: #ffffff;
-    --bg-sidebar: #ffffff;
-    --bg-chat: #f5f7fa;
-    --bg-input: #f0f2f5;
-    --bg-hover: #f0f2f5;
-    --text-primary: #1a1a2e;
-    --text-secondary: #6b7280;
-    --text-tertiary: #9ca3af;
-    --border-color: #e5e7eb;
-    --accent: #4facfe;
-    --accent-dark: #2b8be0;
-    --accent-light: rgba(79,172,254,0.1);
-    --msg-own-bg: linear-gradient(135deg, #4facfe, #00f2fe);
-    --msg-own-text: #ffffff;
-    --msg-other-bg: #ffffff;
-    --msg-other-text: #1a1a2e;
-    --msg-system-bg: rgba(0,0,0,0.04);
-    --msg-ai-bg: rgba(139,92,246,0.08);
-    --msg-ai-border: #8b5cf6;
-    --msg-orq-bg: linear-gradient(135deg, rgba(79,172,254,0.08), rgba(139,92,246,0.08));
-    --msg-orq-border: #4facfe;
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
     --shadow-lg: 0 8px 32px rgba(0,0,0,0.12);
@@ -40,23 +19,8 @@
     --sidebar-width: 240px;
     --chatlist-width: 300px;
 }
-body.dark-theme {
-    --bg-primary: #0f0f14;
-    --bg-card: #1a1a24;
-    --bg-sidebar: #14141c;
-    --bg-chat: #0f0f14;
-    --bg-input: #1a1a24;
-    --bg-hover: #1f1f2a;
-    --text-primary: #e5e7eb;
-    --text-secondary: #9ca3af;
-    --text-tertiary: #6b7280;
-    --border-color: #2a2a38;
-    --accent-light: rgba(79,172,254,0.15);
-    --msg-other-bg: #1a1a24;
-    --msg-other-text: #e5e7eb;
-    --msg-system-bg: rgba(255,255,255,0.04);
-    --msg-ai-bg: rgba(139,92,246,0.12);
-    --msg-orq-bg: rgba(79,172,254,0.08);
+body.dark-theme,
+[data-theme="dark"] {
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
     --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
@@ -175,7 +139,8 @@ input, textarea, select { font-family: inherit; }
 .chat-list-header h3 { font-size: 16px; font-weight: 700; }
 .chat-list-actions { display: flex; gap: 6px; }
 .chat-list-actions button {
-    width: 32px; height: 32px; border-radius: var(--radius-sm); font-size: 14px;
+    min-width: 40px; min-height: 40px;
+    width: 40px; height: 40px; border-radius: var(--radius-sm); font-size: 14px;
     display: flex; align-items: center; justify-content: center;
     background: var(--bg-primary); color: var(--text-secondary); transition: all 0.15s;
 }
@@ -410,7 +375,8 @@ input, textarea, select { font-family: inherit; }
 }
 .input-wrapper:focus-within { border-color: var(--accent); }
 .input-wrapper .input-btn {
-    width: 38px; height: 38px; border-radius: 50%; font-size: 18px;
+    min-width: 40px; min-height: 40px;
+    width: 40px; height: 40px; border-radius: 50%; font-size: 18px;
     color: var(--text-secondary);
     display: flex; align-items: center; justify-content: center;
     flex-shrink: 0; transition: all 0.15s;
@@ -672,6 +638,7 @@ input, textarea, select { font-family: inherit; }
 .tab-selector button {
     flex: 1 1 calc(33.33% - 4px);
     min-width: 70px;
+    min-height: 40px;
     padding: 8px 6px;
     border-radius: var(--radius-sm);
     font-size: 11px;
@@ -727,8 +694,8 @@ input, textarea, select { font-family: inherit; }
     .msg { max-width: 90%; padding: 9px 12px; }
     .msg .text { font-size: 13px; }
     .input-area { padding: 10px 14px 14px; gap: 8px; }
-    .input-wrapper .input-btn { width: 34px; height: 34px; font-size: 16px; }
-    .send-btn { width: 40px; height: 40px; font-size: 16px; }
+    .input-wrapper .input-btn { min-width: 40px; min-height: 40px; width: 40px; height: 40px; font-size: 16px; }
+    .send-btn { min-width: 40px; min-height: 40px; width: 40px; height: 40px; font-size: 16px; }
     .modal-content { padding: 20px; }
 }
 </style>
@@ -779,40 +746,40 @@ input, textarea, select { font-family: inherit; }
 
     <!-- MAIN -->
     <div class="main">
-        <div class="topbar">
-            <button class="menu-btn" onclick="toggleSidebar()" aria-label="Menu">☰</button>
+        <header class="topbar">
+            <button type="button" class="menu-btn" onclick="toggleSidebar()" aria-label="Abrir menu">☰</button>
             <div class="topbar-search">
-                <span>🔍</span>
-                <input type="text" id="topbar-search-input" placeholder="Buscar grupos, disciplinas ou membros...">
+                <span aria-hidden="true">🔍</span>
+                <input type="text" id="topbar-search-input" aria-label="Buscar grupos, disciplinas ou membros" placeholder="Buscar grupos, disciplinas ou membros...">
             </div>
             <div class="topbar-right">
-                <button class="topbar-icon-btn" onclick="toggleTheme()" id="theme-btn" title="Tema">🌙</button>
-                <div class="topbar-avatar" id="topbar-avatar" onclick="showProfileModal()">U</div>
+                <button type="button" class="topbar-icon-btn" onclick="toggleTheme()" id="theme-btn" title="Alternar tema" aria-label="Alternar tema">🌙</button>
+                <button type="button" class="topbar-avatar" id="topbar-avatar" onclick="showProfileModal()" aria-label="Abrir perfil">U</button>
             </div>
-        </div>
+        </header>
 
         <div class="chat-layout">
             <!-- LISTA DE GRUPOS -->
             <div class="chat-list" id="chat-list">
-                <div class="tab-selector">
-                    <button class="active" data-tab="rooms" onclick="switchTab('rooms')">👥Grupos</button>
-                    <button data-tab="agenda" onclick="switchTab('agenda')">📅Agenda</button>
-                    <button data-tab="disciplines" onclick="switchTab('disciplines')">📚Matérias</button>
-		    <button data-tab="materials" onclick="switchTab('materials')"> 📁 Materiais</button>
-                    <button data-tab="users" onclick="switchTab('users')">👤Pessoas</button>
+                <div class="tab-selector" role="tablist" aria-label="Seções do chat">
+                    <button type="button" role="tab" aria-selected="true" class="active" data-tab="rooms" onclick="switchTab('rooms')">👥Grupos</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="agenda" onclick="switchTab('agenda')">📅Agenda</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="disciplines" onclick="switchTab('disciplines')">📚Matérias</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="materials" onclick="switchTab('materials')">📁Materiais</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="users" onclick="switchTab('users')">👤Pessoas</button>
                 </div>
 
                 <div class="chat-list-header" id="list-header-rooms">
                     <h3>Grupos</h3>
                     <div class="chat-list-actions">
-                        <button onclick="refreshLists()" title="Atualizar">🔄</button>
-                        <button class="primary" onclick="showCreatePrivateRoom()" title="Novo grupo fechado">🔒</button>
-                        <button class="primary" onclick="showCreateRoom()" title="Nova sala pública">+</button>
+                        <button type="button" onclick="refreshLists()" title="Atualizar" aria-label="Atualizar listas">🔄</button>
+                        <button type="button" class="primary" onclick="showCreatePrivateRoom()" title="Novo grupo fechado" aria-label="Criar grupo fechado">🔒</button>
+                        <button type="button" class="primary" onclick="showCreateRoom()" title="Nova sala pública" aria-label="Criar sala pública">+</button>
                     </div>
                 </div>
 
                 <div class="chat-list-search" id="list-search-rooms">
-                    <input type="text" id="groups-search-input" placeholder="Buscar grupos...">
+                    <input type="text" id="groups-search-input" aria-label="Buscar grupos" placeholder="Buscar grupos...">
                 </div>
 
                 <div class="chat-list-items" id="chat-list-items">
@@ -821,10 +788,11 @@ input, textarea, select { font-family: inherit; }
             </div>
 
             <!-- ÁREA DE CHAT -->
-            <div class="chat-area" id="chat-area">
+            <main class="chat-area" id="chat-area">
+                <div id="ws-status-banner" class="ws-status-banner" role="status" aria-live="polite" hidden></div>
                 <div class="chat-header" id="chat-header" style="display:none;">
                     <div class="left">
-                        <button class="back-btn" onclick="backToList()">←</button>
+                        <button type="button" class="back-btn" onclick="backToList()" aria-label="Voltar para lista">←</button>
                         <div class="avatar" id="chat-avatar">💬</div>
                         <div class="info">
                             <div class="name" id="chat-title">Grupo</div>
@@ -832,16 +800,16 @@ input, textarea, select { font-family: inherit; }
                         </div>
                     </div>
                     <div class="right" id="room-actions">
-                        <button onclick="showAddMemberModal()" title="Adicionar membro">➕</button>
-                        <button class="ai-btn" onclick="showAIModal()" title="Perguntar para IA">🤖</button>
-                        <button class="orq-btn" onclick="showOrchestratorModal()" title="Orquestrador (multi-agente + RAG)">🧠</button>
-                        <button onclick="showClearModal()" title="Limpar conversa">🧹</button>
-                        <button onclick="showKickModal()" title="Expulsar membro">🚫</button>
-                        <button onclick="deleteRoom()" title="Apagar grupo">🗑️</button>
+                        <button type="button" onclick="showAddMemberModal()" title="Adicionar membro" aria-label="Adicionar membro">➕</button>
+                        <button type="button" class="ai-btn" onclick="showAIModal()" title="Perguntar para IA" aria-label="Perguntar para IA">🤖</button>
+                        <button type="button" class="orq-btn" onclick="showOrchestratorModal()" title="Orquestrador (multi-agente + RAG)" aria-label="Perguntar ao Orquestrador">🧠</button>
+                        <button type="button" onclick="showClearModal()" title="Limpar conversa" aria-label="Limpar conversa">🧹</button>
+                        <button type="button" onclick="showKickModal()" title="Expulsar membro" aria-label="Expulsar membro">🚫</button>
+                        <button type="button" onclick="deleteRoom()" title="Apagar grupo" aria-label="Apagar grupo">🗑️</button>
                     </div>
                 </div>
 
-                <div class="messages" id="messages">
+                <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions">
                     <div class="empty-chat">
                         <div class="icon">💬</div>
                         <h3>Selecione um grupo</h3>
@@ -849,24 +817,26 @@ input, textarea, select { font-family: inherit; }
                     </div>
                 </div>
 
+                <div id="typing-indicator" class="typing-indicator" aria-live="polite" hidden></div>
+
                 <div class="input-area" id="input-area" style="display:none;">
                     <div class="input-wrapper" id="input-wrapper">
-                        <button class="input-btn" onclick="toggleEmoji()" title="Emoji">😊</button>
-                        <button class="input-btn ai-btn" onclick="showAIModal()" title="IA direta">🤖</button>
-                        <button class="input-btn orq-btn" onclick="showOrchestratorModal()" title="Orquestrador">🧠</button>
-                        <button class="input-btn" onclick="showMediaModal()" title="Analisar áudio/imagem" style="color:#f59e0b;">🎵</button>
-                        <button class="input-btn" onclick="showFileUploadModal()" title="Analisar arquivo" style="color:#10b981;">📎</button>
+                        <button type="button" class="input-btn" onclick="toggleEmoji()" title="Emoji" aria-label="Inserir emoji">😊</button>
+                        <button type="button" class="input-btn ai-btn" onclick="showAIModal()" title="IA direta" aria-label="IA direta">🤖</button>
+                        <button type="button" class="input-btn orq-btn" onclick="showOrchestratorModal()" title="Orquestrador" aria-label="Orquestrador">🧠</button>
+                        <button type="button" class="input-btn" onclick="showMediaModal()" title="Analisar áudio/imagem" aria-label="Analisar áudio ou imagem" style="color:#f59e0b;">🎵</button>
+                        <button type="button" class="input-btn" onclick="showFileUploadModal()" title="Analisar arquivo" aria-label="Analisar arquivo" style="color:#10b981;">📎</button>
                         <div style="position:relative;">
-                            <button class="input-btn" title="Anexar arquivo">📎</button>
-                            <input type="file" id="file-input" multiple onchange="handleFileUpload(event)"
+                            <button type="button" class="input-btn" title="Anexar arquivo" aria-label="Anexar arquivo">📎</button>
+                            <input type="file" id="file-input" aria-label="Enviar arquivo" multiple onchange="handleFileUpload(event)"
                                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip"
                                    style="position:absolute;inset:0;opacity:0;cursor:pointer;">
                         </div>
-                        <textarea id="message-input" rows="1" placeholder="Digite sua mensagem..."></textarea>
+                        <textarea id="message-input" rows="1" aria-label="Digite sua mensagem" placeholder="Digite sua mensagem..."></textarea>
                     </div>
-                    <button class="send-btn" id="send-btn" onclick="sendMessage()" title="Enviar">➤</button>
+                    <button type="button" class="send-btn" id="send-btn" onclick="sendMessage()" title="Enviar" aria-label="Enviar mensagem">➤</button>
                 </div>
-            </div>
+            </main>
         </div>
     </div>
 </div>
@@ -1108,6 +1078,7 @@ input, textarea, select { font-family: inherit; }
     </div>
 </div>
 
+<script src="js/common.js"></script>
 <script>
 // ============================================
 // CONFIG
@@ -1141,32 +1112,26 @@ let userEvents = [];
 let userDisciplines = [];
 let displayNames = {};
 let currentTab = 'rooms';
-let currentTheme = localStorage.getItem('chat_theme') || 'light';
 let currentAIModel = localStorage.getItem('chat_ai_model') || 'qwen2.5-coder:1.5b';
-let pendingJoinRoom = '';
+let pendingJoinRoom = urlParams.get('room') || '';
+const initialView = (urlParams.get('view') || '').toLowerCase();
 let isMobile = window.innerWidth <= 768;
 let typingTimeout = null;
+let remoteTypingTimer = null;
+let lastTypingSent = 0;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
 let currentPrivateUser = '';
 
 const DISCIPLINE_COLORS = [
-    '#4facfe', '#ef4444', '#10b981', '#fbbf24',
-    '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'
+    '#007a60', '#b91c1c', '#10b981', '#d97706',
+    '#6d28d9', '#db2777', '#0284c7', '#ea580c'
 ];
 
 // ============================================
 // TEMA
 // ============================================
-applyTheme(currentTheme);
-
-function applyTheme(theme) {
-    currentTheme = theme;
-    document.body.classList.toggle('dark-theme', theme === 'dark');
-    document.getElementById('theme-btn').textContent = theme === 'dark' ? '☀️' : '🌙';
-    const sel = document.getElementById('theme-selector');
-    if (sel) sel.value = theme;
-    localStorage.setItem('chat_theme', theme);
-}
-function toggleTheme() { applyTheme(currentTheme === 'dark' ? 'light' : 'dark'); }
+initTheme();
 function changeTheme(t) { applyTheme(t); }
 
 // ============================================
@@ -1201,7 +1166,7 @@ function showProfileModal() {
         preview.style.backgroundImage = '';
         previewText.textContent = name.charAt(0).toUpperCase();
     }
-    document.getElementById('profile-modal').classList.add('show');
+    openModal('profile-modal');
     if (isMobile) closeSidebar();
 }
 
@@ -1280,7 +1245,7 @@ function navigate(target) {
         case 'chat': switchTab('rooms'); break;
         case 'ai': showAIModal(); break;
         case 'profile': showProfileModal(); break;
-        case 'settings': document.getElementById('settings-modal').classList.add('show'); break;
+        case 'settings': openModal('settings-modal'); break;
         case 'groups': switchTab('rooms'); break;
     }
 }
@@ -1307,6 +1272,20 @@ function backToList() {
 // ============================================
 // WEBSOCKET
 // ============================================
+function updateWsStatusBanner(isOnline, delaySec) {
+    const banner = document.getElementById('ws-status-banner');
+    if (!banner) return;
+    if (isOnline) {
+        banner.hidden = true;
+        banner.textContent = '';
+    } else {
+        banner.hidden = false;
+        banner.textContent = delaySec
+            ? `Conexão perdida. Reconectando em ${delaySec}s...`
+            : 'Conectando ao servidor...';
+    }
+}
+
 function connect() {
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${wsProtocol}//${window.location.host}/ws`;
@@ -1314,6 +1293,12 @@ function connect() {
 
     ws.onopen = () => {
         connected = true;
+        reconnectAttempts = 0;
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        updateWsStatusBanner(true);
         ws.send(JSON.stringify({ type: 'get_rooms' }));
         ws.send(JSON.stringify({ type: 'get_users' }));
         ws.send(JSON.stringify({ type: 'get_events' }));
@@ -1329,7 +1314,11 @@ function connect() {
 
     ws.onclose = () => {
         connected = false;
-        setTimeout(connect, 3000);
+        const delayMs = Math.min(30000, 1000 * Math.pow(2, reconnectAttempts));
+        reconnectAttempts += 1;
+        updateWsStatusBanner(false, Math.round(delayMs / 1000));
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, delayMs);
     };
     ws.onerror = () => {};
 }
@@ -1400,6 +1389,32 @@ function handleMessage(data) {
         case 'private_history':
             displayPrivateHistory(data);
             break;
+        case 'typing': {
+            const ind = document.getElementById('typing-indicator');
+            if (!ind || data.from === username || currentPrivateUser || (data.room && data.room !== currentRoom)) break;
+            if (data.is_typing) {
+                const senderName = displayNames[data.from] || data.from || 'Alguém';
+                ind.textContent = `${senderName} está digitando...`;
+                ind.hidden = false;
+                clearTimeout(remoteTypingTimer);
+                remoteTypingTimer = setTimeout(() => {
+                    ind.textContent = '';
+                    ind.hidden = true;
+                }, 3000);
+            } else {
+                clearTypingIndicator();
+            }
+            break;
+        }
+    }
+}
+
+function clearTypingIndicator() {
+    clearTimeout(remoteTypingTimer);
+    const ind = document.getElementById('typing-indicator');
+    if (ind) {
+        ind.textContent = '';
+        ind.hidden = true;
     }
 }
 
@@ -1409,7 +1424,9 @@ function handleMessage(data) {
 function switchTab(tab) {
     currentTab = tab;
     document.querySelectorAll('.tab-selector button').forEach(b => {
-        b.classList.toggle('active', b.dataset.tab === tab);
+        const active = b.dataset.tab === tab;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
     });
     document.getElementById('list-header-rooms').style.display = tab === 'rooms' ? 'flex' : 'none';
     document.getElementById('list-search-rooms').style.display = tab === 'rooms' ? 'block' : 'none';
@@ -1461,7 +1478,7 @@ function handleRoomClick(name, isPrivate, isMember) {
         pendingJoinRoom = name;
         document.getElementById('join-private-name').textContent = name;
         document.getElementById('join-private-password').value = '';
-        document.getElementById('join-private-modal').classList.add('show');
+        openModal('join-private-modal');
         setTimeout(() => document.getElementById('join-private-password').focus(), 150);
         return;
     }
@@ -1637,6 +1654,31 @@ document.addEventListener('DOMContentLoaded', () => {
             renderRoomsList();
         });
     }
+    const msgInput = document.getElementById('message-input');
+    if (msgInput) {
+        msgInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+        msgInput.addEventListener('input', () => {
+            msgInput.style.height = 'auto';
+            msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + 'px';
+            if (!ws || !connected || !currentRoom || currentPrivateUser) return;
+            const now = Date.now();
+            if (now - lastTypingSent > 1500) {
+                lastTypingSent = now;
+                ws.send(JSON.stringify({ type: 'typing', room: currentRoom, is_typing: true }));
+            }
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                if (ws && connected && currentRoom && !currentPrivateUser) {
+                    ws.send(JSON.stringify({ type: 'typing', room: currentRoom, is_typing: false }));
+                }
+            }, 2500);
+        });
+    }
 });
 
 // ============================================
@@ -1645,6 +1687,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function joinRoom(name) {
     currentPrivateUser = '';
     currentRoom = name;
+    clearTypingIndicator();
     document.getElementById('chat-header').style.display = 'flex';
     document.getElementById('input-area').style.display = 'flex';
     document.getElementById('chat-title').textContent = name;
@@ -1880,7 +1923,7 @@ function sendMessage() {
 // IA
 // ============================================
 function showAIModal() {
-    document.getElementById('ai-modal').classList.add('show');
+    openModal('ai-modal');
     document.getElementById('ai-question').value = '';
     document.getElementById('ai-model').value = currentAIModel;
     document.getElementById('ai-mode').value = 'direct';
@@ -1889,7 +1932,7 @@ function showAIModal() {
 }
 
 function showOrchestratorModal() {
-    document.getElementById('ai-modal').classList.add('show');
+    openModal('ai-modal');
     document.getElementById('ai-question').value = '';
     document.getElementById('ai-mode').value = 'orchestrator';
     onAIModeChange();
@@ -2048,7 +2091,7 @@ function showCreateRoom() {
 function showCreatePrivateRoom() {
     document.getElementById('private-room-name').value = '';
     document.getElementById('private-room-password').value = '';
-    document.getElementById('create-private-modal').classList.add('show');
+    openModal('create-private-modal');
     setTimeout(() => document.getElementById('private-room-name').focus(), 150);
 }
 
@@ -2105,7 +2148,7 @@ function showAddMemberModal() {
     const sel = document.getElementById('add-member-select');
     sel.innerHTML = available.map(u => `<option value="${escapeAttr(u)}">${escapeHtml(displayNames[u] || u)}</option>`).join('');
     document.getElementById('add-member-room').textContent = currentRoom;
-    document.getElementById('add-member-modal').classList.add('show');
+    openModal('add-member-modal');
 }
 
 function addMember() {
@@ -2127,7 +2170,7 @@ function showKickModal() {
     (room.members || []).filter(m => m !== username).forEach(m => {
         sel.innerHTML += `<option value="${escapeAttr(m)}">${escapeHtml(displayNames[m] || m)}</option>`;
     });
-    document.getElementById('kick-modal').classList.add('show');
+    openModal('kick-modal');
 }
 
 function kickMember() {
@@ -2142,7 +2185,7 @@ function showClearModal() {
         alert('Apenas o criador pode limpar a conversa');
         return;
     }
-    document.getElementById('clear-modal').classList.add('show');
+    openModal('clear-modal');
 }
 
 function clearRoom() {
@@ -2177,7 +2220,7 @@ function showEventModal() {
     document.getElementById('event-description').value = '';
     document.getElementById('event-reminder').value = '0';
     updateDisciplineSelect();
-    document.getElementById('event-modal').classList.add('show');
+    openModal('event-modal');
     setTimeout(() => document.getElementById('event-title').focus(), 150);
 }
 
@@ -2347,7 +2390,7 @@ function showDisciplineModal() {
     document.getElementById('discipline-color').value = DISCIPLINE_COLORS[0];
     
     renderColorPicker();
-    document.getElementById('discipline-modal').classList.add('show');
+    openModal('discipline-modal');
     setTimeout(() => document.getElementById('discipline-name').focus(), 150);
 }
 
@@ -2409,6 +2452,7 @@ function handleFileUpload(event) {
 function startPrivateChat(user) {
     if (!user) return;
     currentPrivateUser = user;
+    clearTypingIndicator();
 
     document.querySelectorAll('.user-list-item').forEach(el => el.classList.remove('active'));
 
@@ -2443,11 +2487,8 @@ function toggleEmoji() {
 // ============================================
 // MODAIS
 // ============================================
-function closeModal(id) {
-    document.getElementById(id).classList.remove('show');
-}
 document.querySelectorAll('.modal').forEach(m => {
-    m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('show'); });
+    m.addEventListener('click', (e) => { if (e.target === m) closeModal(m.id); });
 });
 
 // ============================================
@@ -2682,7 +2723,7 @@ function getIconeTipo(tipo) {
     return mapa[tipo] || '📎';
 }
 function showFileUploadModal() {
-    document.getElementById('ai-modal').classList.add('show');
+    openModal('ai-modal');
     document.getElementById('ai-question').value = '';
     document.getElementById('ai-mode').value = 'file';
     onAIModeChange();
@@ -2690,7 +2731,7 @@ function showFileUploadModal() {
 }
 
 function showMediaModal() {
-    document.getElementById('ai-modal').classList.add('show');
+    openModal('ai-modal');
     document.getElementById('ai-question').value = '';
     document.getElementById('ai-mode').value = 'media';
     onAIModeChange();
@@ -2751,7 +2792,41 @@ function submitFileToOrchestrator() {
 // ============================================
 // INICIAR
 // ============================================
+function applyInitialView() {
+    switch (initialView) {
+        case 'groups':
+        case 'rooms':
+        case 'chat':
+            switchTab('rooms');
+            break;
+        case 'calendar':
+        case 'agenda':
+            switchTab('agenda');
+            break;
+        case 'disciplines':
+            switchTab('disciplines');
+            break;
+        case 'materials':
+            switchTab('materials');
+            break;
+        case 'members':
+        case 'users':
+            switchTab('users');
+            break;
+        case 'ai':
+            showAIModal();
+            break;
+        case 'profile':
+            showProfileModal();
+            break;
+        case 'settings':
+            openModal('settings-modal');
+            break;
+    }
+}
+
 renderColorPicker();
+applyInitialView();
 connect();
 
 if ('Notification' in window && Notification.permission === 'default') {

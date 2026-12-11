@@ -120,7 +120,7 @@ class ChatServer:
         self.app.router.add_post('/api/admin/password', self.handle_admin_password)
         self.app.router.add_post('/api/admin/delete', self.handle_admin_delete)
         self.app.router.add_post('/api/reset-password', self.handle_reset_password)
-        self.app.router.add_get('/{path}', self.handle_static)
+        self.app.router.add_get('/{path:.*}', self.handle_static)
 
     # ============================================
     # OLLAMA
