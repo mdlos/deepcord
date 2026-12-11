@@ -483,25 +483,3 @@ Dentro de qualquer sala de chat, utilize:
 | **Upload Direto (`POST /api/orq/upload`) — Texto/Docs** | `.md`, `.txt`, `.csv`, `.log`, `.json`, `.xml`, `.html`, `.py`, `.js`, `.css`, `.pdf`, `.docx`, `.doc` | `pymupdf4llm`/`pypdf` (PDF), `python-docx` (Word) |
 | **Upload Direto (`POST /api/orq/upload`) — Imagens** | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp` | Modelo `llava-phi3:latest` no Ollama |
 | **Upload Direto (`POST /api/orq/upload`) — Áudio/Vídeo** | `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.wma`, `.mp4`, `.webm`, `.mkv`, `.mov`, `.avi` | `faster-whisper` (`small`, CPU `int8`, `language="pt"`) |
-
----
-
-## Contribuições
-
-- **Marcio:** Responsável pela criação da branch `"main.c"` e inicialização do código.
-- **Bruno:** Revisão e comentários no código.
-
-## Desenvolvedores
-
-<table>
-  <tr>
-    <td align="center">
-      <img src="https://avatars.githubusercontent.com/u/72825281?v=4" width="100px;" alt="Marcio Fonseca"/><br />
-      <sub><b>Marcio Fonseca</b></sub><br />
-    </td>
-    <td align="center">
-      <img src="https://avatars.githubusercontent.com/u/191687774?v=4" width="100px;" alt="Alessandro Brito"/><br />
-      <sub><b>Alessandro Brito</b></sub><br />
-    </td>
-  </tr>
-</table>

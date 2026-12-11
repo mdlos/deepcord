@@ -41,9 +41,12 @@ def test_readme_documents_p2_architecture_without_emojis_or_deleted_files() -> N
     ):
         assert required in readme, f"README.md missing updated P2 reference: {required}"
 
-    # Must preserve original attribution & requirements
-    for preserved in ("RF01", "RF07", "RNF01", "RNF04", "Marcio Fonseca", "Alessandro Brito", "Bruno"):
+    # Must preserve requirements
+    for preserved in ("RF01", "RF07", "RNF01", "RNF04"):
         assert preserved in readme, f"README.md must preserve {preserved}"
+
+    assert "## Contribuições" not in readme
+    assert "## Desenvolvedores" not in readme
 
     # Must NOT reference deleted legacy files
     for deleted in (
