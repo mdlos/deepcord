@@ -836,6 +836,19 @@ class Database:
             logger.error(f"Erro ao buscar mensagens privadas: {e}")
             return []
 
+    def get_room_message_counts(self) -> Dict[str, int]:
+        try:
+            if self.connection:
+                self._reconnect_if_needed()
+            self.cursor.execute(
+                "SELECT room_name, COUNT(*) AS cnt FROM messages "
+                "WHERE room_name IS NOT NULL GROUP BY room_name"
+            )
+            return {row['room_name']: int(row['cnt']) for row in self.cursor.fetchall()}
+        except Error as e:
+            logger.error(f"Erro ao contar mensagens por sala: {e}")
+            return {}
+
     def get_message_by_id(self, msg_id: int) -> Optional[Dict]:
         try:
             self.cursor.execute(

@@ -11,6 +11,7 @@ import json
 import logging
 import base64
 import os
+import threading
 import time
 import uuid
 import hashlib
@@ -86,9 +87,11 @@ class ChatServer:
         self.ai_username = "🤖 IA DeepCord"
         self.orchestrator_username = "🧠 Orquestrador"
         self.ollama_available = False
+        self._whisper_model = None
 
         # Setup
         self.app = web.Application(client_max_size=50 * 1024 * 1024)
+        self.app.on_cleanup.append(self._on_cleanup)
         self.setup_routes()
         os.makedirs('uploads', exist_ok=True)
         os.makedirs('conhecimento', exist_ok=True)
@@ -118,6 +121,10 @@ class ChatServer:
 
         # Garantir usuário do orquestrador no JSON
         self.ensure_orchestrator_user()
+
+    async def _on_cleanup(self, app):
+        if getattr(self, 'orchestrator', None):
+            await self.orchestrator.close()
 
     # ============================================
     # GARANTIR USUÁRIO ORQUESTRADOR
@@ -177,6 +184,7 @@ class ChatServer:
             return False
 
     def save_data(self):
+        tmp_path = f"{self.data_file}.tmp"
         try:
             rooms_serializable = {}
             for rname, rdata in self.rooms.items():
@@ -196,10 +204,17 @@ class ChatServer:
                 'profile_photos': self.profile_photos,
                 'private_messages': self.private_messages,
             }
-            with open(self.data_file, 'w', encoding='utf-8') as f:
+            with open(tmp_path, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, ensure_ascii=False, default=str)
+                f.flush()
+            os.replace(tmp_path, self.data_file)
         except Exception as e:
             logger.error(f"Erro ao salvar dados: {e}")
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
 
     def create_defaults(self):
         admin_password = hash_password("admin123")
@@ -284,7 +299,10 @@ class ChatServer:
     async def check_ollama(self):
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{self.ollama_host}/api/tags", timeout=5) as resp:
+                async with session.get(
+                    f"{self.ollama_host}/api/tags",
+                    timeout=aiohttp.ClientTimeout(total=5)
+                ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
                         models = data.get('models', [])
@@ -306,7 +324,10 @@ class ChatServer:
     async def handle_ollama_models(self, request):
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{self.ollama_host}/api/tags") as resp:
+                async with session.get(
+                    f"{self.ollama_host}/api/tags",
+                    timeout=aiohttp.ClientTimeout(total=10)
+                ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
                         return web.json_response({
@@ -1685,6 +1706,28 @@ class ChatServer:
                 except Exception:
                     pass
 
+    @staticmethod
+    def _extract_pdf_sync(path_str: str) -> str:
+        try:
+            import pymupdf4llm
+            return pymupdf4llm.to_markdown(path_str)
+        except ImportError:
+            try:
+                import pypdf
+                reader = pypdf.PdfReader(path_str)
+                return "\n".join((p.extract_text() or '') for p in reader.pages)
+            except ImportError:
+                return ""
+
+    @staticmethod
+    def _extract_docx_sync(path_str: str) -> str:
+        try:
+            import docx
+            doc = docx.Document(path_str)
+            return "\n".join(p.text for p in doc.paragraphs)
+        except ImportError:
+            return ""
+
     async def _extract_content_from_file(self, path: Path, pergunta: str = "") -> str:
         """Extrai conteúdo de arquivo (texto, áudio, imagem)."""
         try:
@@ -1692,23 +1735,9 @@ class ChatServer:
             if ext in ('.md', '.txt', '.csv', '.log', '.json', '.xml', '.html', '.py', '.js', '.css'):
                 return path.read_text(encoding='utf-8', errors='ignore')
             elif ext == '.pdf':
-                try:
-                    import pymupdf4llm
-                    return pymupdf4llm.to_markdown(str(path))
-                except ImportError:
-                    try:
-                        import pypdf
-                        reader = pypdf.PdfReader(str(path))
-                        return "\n".join((p.extract_text() or '') for p in reader.pages)
-                    except ImportError:
-                        return ""
+                return await asyncio.to_thread(self._extract_pdf_sync, str(path))
             elif ext in ('.docx', '.doc'):
-                try:
-                    import docx
-                    doc = docx.Document(str(path))
-                    return "\n".join(p.text for p in doc.paragraphs)
-                except ImportError:
-                    return ""
+                return await asyncio.to_thread(self._extract_docx_sync, str(path))
             elif ext in ('.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.wma',
                          '.mp4', '.webm', '.mkv', '.mov', '.avi'):
                 return await self._transcribe_audio_video(path)
@@ -1718,18 +1747,34 @@ class ChatServer:
             logger.error(f"Erro ao extrair conteúdo: {e}")
         return ""
 
+    _whisper_lock = threading.Lock()
+
+    def _get_whisper_model(self):
+        model = getattr(self, '_whisper_model', None)
+        if model is None:
+            with self._whisper_lock:
+                model = getattr(self, '_whisper_model', None)
+                if model is None:
+                    from faster_whisper import WhisperModel
+                    model = WhisperModel("small", device="cpu", compute_type="int8")
+                    self._whisper_model = model
+        return model
+
+    def _transcribe_sync(self, path_str: str) -> str:
+        model = self._get_whisper_model()
+        segments, _ = model.transcribe(str(path_str), language="pt", vad_filter=True, beam_size=5)
+        return " ".join(seg.text.strip() for seg in segments)
+
     async def _transcribe_audio_video(self, path: Path) -> str:
         """Transcreve áudio/vídeo com faster-whisper."""
         try:
-            from faster_whisper import WhisperModel
+            import faster_whisper  # noqa: F401
         except ImportError:
             logger.error("faster-whisper não instalado")
             return ""
         try:
             logger.info(f"🎙️ Transcrevendo: {path.name}")
-            model = WhisperModel("small", device="cpu", compute_type="int8")
-            segments, info = model.transcribe(str(path), language="pt", vad_filter=True, beam_size=5)
-            texto = " ".join(seg.text.strip() for seg in segments)
+            texto = await asyncio.to_thread(self._transcribe_sync, str(path))
             logger.info(f"✅ Transcrição concluída ({len(texto)} chars)")
             return texto
         except Exception as e:
