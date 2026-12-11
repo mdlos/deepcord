@@ -103,7 +103,7 @@ class ChatServer:
             if self.db.authenticate_user(username, password):
                 token = self.db.generate_auto_login_token(username) if remember else ""
                 self.db.update_user_status(username, True, request.remote)
-                self.db.log_security_event(username, "login_success", request.remote)
+                self.db.log_security_event(username, "login", request.remote)
                 
                 return web.json_response({
                     "success": True,
@@ -114,7 +114,7 @@ class ChatServer:
                     "port": self.port
                 })
             else:
-                self.db.log_security_event(username, "login_failed", request.remote)
+                self.db.log_security_event(username, "failed_login", request.remote)
                 return web.json_response({
                     "success": False,
                     "message": "Credenciais inválidas"

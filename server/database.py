@@ -12,24 +12,47 @@ import mysql.connector
 from mysql.connector import Error
 import hashlib
 import logging
+import os
+import secrets
+from datetime import time as dt_time, timedelta
 from typing import Dict, List, Optional
 import time
-import random
+
+from security_utils import hash_password, verify_password, generate_secure_token
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def _format_event_time(val) -> str:
+    if val is None or val == '':
+        return ''
+    if isinstance(val, timedelta):
+        total_seconds = int(val.total_seconds())
+        hours, remainder = divmod(total_seconds, 3600)
+        minutes = remainder // 60
+        return f"{hours:02d}:{minutes:02d}"
+    if isinstance(val, dt_time):
+        return val.strftime('%H:%M')
+    text = str(val).strip()
+    if not text:
+        return ''
+    parts = text.split(':')
+    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+        return f"{int(parts[0]):02d}:{int(parts[1]):02d}"
+    return text[:5]
+
+
 class Database:
     """Gerencia conexão e operações no MySQL."""
 
-    def __init__(self, host="127.0.0.1", port=3306, user="usuario",
-                 password="senha", database="bancodedados"):
-        self.host = host
-        self.port = port
-        self.user = user
-        self.password = password
-        self.database = database
+    def __init__(self, host=None, port=None, user=None,
+                 password=None, database=None):
+        self.host = host if host is not None else os.environ.get("DEEPCORD_DB_HOST", "127.0.0.1")
+        self.port = int(port if port is not None else os.environ.get("DEEPCORD_DB_PORT", "3306"))
+        self.user = user if user is not None else os.environ.get("DEEPCORD_DB_USER", "usuario")
+        self.password = password if password is not None else os.environ.get("DEEPCORD_DB_PASSWORD", "senha")
+        self.database = database if database is not None else os.environ.get("DEEPCORD_DB_NAME", "chat_system")
         self.connection = None
         self.cursor = None
 
@@ -225,7 +248,7 @@ class Database:
         # ============================================
         try:
             # Admin
-            admin_password = self.sha256("admin123")
+            admin_password = hash_password("admin123")
             self.cursor.execute(
                 "INSERT IGNORE INTO users (username, password_hash, email, full_name, is_admin) "
                 "VALUES ('admin', %s, 'admin@chat.com', 'Administrador', TRUE)",
@@ -251,7 +274,7 @@ class Database:
             self.connection.commit()
 
             # Demo
-            demo_password = self.sha256("demo123")
+            demo_password = hash_password("demo123")
             self.cursor.execute(
                 "INSERT IGNORE INTO users (username, password_hash, email, full_name) "
                 "VALUES ('demo', %s, 'demo@chat.com', 'Usuário Demo')",
@@ -270,7 +293,7 @@ class Database:
             self.cursor.execute(
                 "INSERT IGNORE INTO users (username, password_hash, email, full_name, is_admin) "
                 "VALUES (%s, %s, 'ai@chat.com', 'IA DeepCord', FALSE)",
-                (ai_user, self.sha256('no_login_ai'))
+                (ai_user, hash_password(secrets.token_hex(32)))
             )
             self.connection.commit()
 
@@ -298,12 +321,21 @@ class Database:
     def authenticate_user(self, username: str, password: str) -> bool:
         try:
             self._reconnect_if_needed()
-            password_hash = self.sha256(password)
             self.cursor.execute(
-                "SELECT id FROM users WHERE username = %s AND password_hash = %s",
-                (username, password_hash)
+                "SELECT password_hash FROM users WHERE username = %s",
+                (username,)
             )
-            return self.cursor.fetchone() is not None
+            row = self.cursor.fetchone()
+            if not row:
+                return False
+            ok, needs_rehash = verify_password(password, row['password_hash'])
+            if ok and needs_rehash:
+                self.cursor.execute(
+                    "UPDATE users SET password_hash = %s WHERE username = %s",
+                    (hash_password(password), username)
+                )
+                self.connection.commit()
+            return ok
         except Error as e:
             logger.error(f"Erro na autenticação: {e}")
             return False
@@ -312,15 +344,23 @@ class Database:
         """Retorna (sucesso, is_admin)"""
         try:
             self._reconnect_if_needed()
-            password_hash = self.sha256(password)
             self.cursor.execute(
-                "SELECT is_admin FROM users WHERE username = %s AND password_hash = %s",
-                (username, password_hash)
+                "SELECT password_hash, is_admin FROM users WHERE username = %s",
+                (username,)
             )
             row = self.cursor.fetchone()
-            if row:
-                return (True, bool(row['is_admin']))
-            return (False, False)
+            if not row:
+                return (False, False)
+            ok, needs_rehash = verify_password(password, row['password_hash'])
+            if not ok:
+                return (False, False)
+            if needs_rehash:
+                self.cursor.execute(
+                    "UPDATE users SET password_hash = %s WHERE username = %s",
+                    (hash_password(password), username)
+                )
+                self.connection.commit()
+            return (True, bool(row['is_admin']))
         except Error as e:
             logger.error(f"Erro na autenticação: {e}")
             return (False, False)
@@ -333,7 +373,7 @@ class Database:
             if self.cursor.fetchone():
                 return False
 
-            password_hash = self.sha256(password)
+            password_hash = hash_password(password)
             self.cursor.execute(
                 "INSERT INTO users (username, password_hash, email, full_name, is_online, is_admin) "
                 "VALUES (%s, %s, %s, %s, FALSE, %s)",
@@ -359,7 +399,7 @@ class Database:
             self.cursor.execute(
                 "INSERT IGNORE INTO users (username, password_hash, email, full_name, is_admin) "
                 "VALUES (%s, %s, %s, %s, %s)",
-                (username, self.sha256('no_login_' + username), email, full_name, is_admin)
+                (username, hash_password(secrets.token_hex(32)), email, full_name, is_admin)
             )
             self.connection.commit()
             return True
@@ -452,7 +492,7 @@ class Database:
 
     def update_password_by_username(self, username: str, new_password: str) -> bool:
         try:
-            password_hash = self.sha256(new_password)
+            password_hash = hash_password(new_password)
             self.cursor.execute(
                 "UPDATE users SET password_hash = %s WHERE username = %s",
                 (password_hash, username)
@@ -465,7 +505,7 @@ class Database:
 
     def update_password(self, email: str, new_password: str) -> bool:
         try:
-            password_hash = self.sha256(new_password)
+            password_hash = hash_password(new_password)
             self.cursor.execute(
                 "UPDATE users SET password_hash = %s WHERE email = %s",
                 (password_hash, email)
@@ -558,7 +598,7 @@ class Database:
     def create_room(self, name: str, creator: str, is_private: bool = False,
                     password: str = "", description: str = "") -> bool:
         try:
-            password_hash = self.sha256(password) if is_private and password else None
+            password_hash = hash_password(password) if is_private and password else None
             self.cursor.execute(
                 "INSERT INTO rooms (name, created_by, is_private, password_hash, description) "
                 "VALUES (%s, %s, %s, %s, %s)",
@@ -697,7 +737,14 @@ class Database:
             row = self.cursor.fetchone()
             if not row or not row['password_hash']:
                 return False
-            return row['password_hash'] == self.sha256(password)
+            ok, needs_rehash = verify_password(password, row['password_hash'])
+            if ok and needs_rehash:
+                self.cursor.execute(
+                    "UPDATE rooms SET password_hash = %s WHERE name = %s",
+                    (hash_password(password), room_name)
+                )
+                self.connection.commit()
+            return ok
         except Error:
             return False
 
@@ -742,11 +789,11 @@ class Database:
                 "SELECT id, from_user, message, timestamp, file_path, file_name, "
                 "file_size, message_type "
                 "FROM messages WHERE room_name = %s "
-                "ORDER BY timestamp ASC LIMIT %s",
+                "ORDER BY id DESC LIMIT %s",
                 (room_name, limit)
             )
             messages = []
-            for row in self.cursor.fetchall():
+            for row in reversed(self.cursor.fetchall()):
                 mtype = row['message_type'] or 'text'
                 msg = {
                     'id': str(row['id']),
@@ -765,6 +812,42 @@ class Database:
         except Error as e:
             logger.error(f"Erro ao buscar mensagens: {e}")
             return []
+
+    def get_private_messages(self, user_a: str, user_b: str, limit: int = 100) -> List[Dict]:
+        try:
+            self.cursor.execute(
+                "SELECT id, from_user, to_user, message, timestamp FROM messages "
+                "WHERE room_name IS NULL AND ((from_user = %s AND to_user = %s) "
+                "OR (from_user = %s AND to_user = %s)) ORDER BY id DESC LIMIT %s",
+                (user_a, user_b, user_b, user_a, limit)
+            )
+            messages = []
+            for row in reversed(self.cursor.fetchall()):
+                messages.append({
+                    'id': str(row['id']),
+                    'type': 'private',
+                    'from': row['from_user'],
+                    'to': row['to_user'],
+                    'content': row['message'] or '',
+                    'timestamp': row['timestamp'].strftime('%H:%M:%S') if row['timestamp'] else ''
+                })
+            return messages
+        except Error as e:
+            logger.error(f"Erro ao buscar mensagens privadas: {e}")
+            return []
+
+    def get_room_message_counts(self) -> Dict[str, int]:
+        try:
+            if self.connection:
+                self._reconnect_if_needed()
+            self.cursor.execute(
+                "SELECT room_name, COUNT(*) AS cnt FROM messages "
+                "WHERE room_name IS NOT NULL GROUP BY room_name"
+            )
+            return {row['room_name']: int(row['cnt']) for row in self.cursor.fetchall()}
+        except Error as e:
+            logger.error(f"Erro ao contar mensagens por sala: {e}")
+            return {}
 
     def get_message_by_id(self, msg_id: int) -> Optional[Dict]:
         try:
@@ -851,7 +934,7 @@ class Database:
                     'id': row['id'],
                     'title': row['title'],
                     'date': row['event_date'].strftime('%Y-%m-%d') if row['event_date'] else '',
-                    'time': str(row['event_time'])[:5] if row['event_time'] else '',
+                    'time': _format_event_time(row['event_time']),
                     'discipline': row['discipline'] or '',
                     'description': row['description'] or '',
                     'reminder': int(row['reminder'] or 0),
@@ -951,7 +1034,7 @@ class Database:
             logger.error(f"Erro ao registrar evento: {e}")
 
     def generate_auto_login_token(self, username: str) -> str:
-        token = self.sha256(username + str(time.time()) + str(random.random()))
+        token = generate_secure_token(32)
         try:
             self.cursor.execute(
                 "UPDATE users SET auto_login_token = %s, "

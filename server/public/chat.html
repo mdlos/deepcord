@@ -892,6 +892,8 @@ input, textarea, select { font-family: inherit; }
         </div>
         <label>Nome de exibição</label>
         <input type="text" id="profile-name-input" placeholder="Como quer ser chamado?" maxlength="30">
+        <label for="profile-current-password-input">Senha atual (para alterar senha)</label>
+        <input type="password" id="profile-current-password-input" placeholder="Digite sua senha atual">
         <label>Nova senha (opcional)</label>
         <input type="password" id="profile-password-input" placeholder="Deixe vazio para não alterar">
         <div class="modal-actions">
@@ -1117,11 +1119,9 @@ if (!username) {
     window.location.href = '/login';
     throw new Error('Não autenticado');
 }
-const host = window.location.hostname;
-const port = '8081';
 const AI_USERNAME = '🤖 IA DeepCord';
 const ORCHESTRATOR_USERNAME = '🧠 Orquestrador';
-const baseUrl = `http://${host}:${port}`;
+const baseUrl = window.location.origin;
 
 if (!username || username === 'anonimo') {
     window.location.href = '/login';
@@ -1190,6 +1190,7 @@ function showProfileModal() {
     const name = localStorage.getItem('profile_display_name') || username;
     const photo = localStorage.getItem('profile_photo') || '';
     document.getElementById('profile-name-input').value = name;
+    document.getElementById('profile-current-password-input').value = '';
     document.getElementById('profile-password-input').value = '';
     const preview = document.getElementById('profile-preview');
     const previewText = document.getElementById('profile-preview-text');
@@ -1235,16 +1236,23 @@ function removeProfilePhoto() {
 
 function saveProfile() {
     const name = document.getElementById('profile-name-input').value.trim();
+    const currentPwd = document.getElementById('profile-current-password-input').value;
     const pwd = document.getElementById('profile-password-input').value;
     if (name.length < 2) { alert('Nome muito curto'); return; }
+    if (pwd) {
+        if (pwd.length < 6) { alert('A nova senha deve ter pelo menos 6 caracteres'); return; }
+        if (!currentPwd) { alert('Informe a senha atual para alterá-la'); return; }
+    }
     localStorage.setItem('profile_display_name', name);
     applyProfile();
+    document.getElementById('profile-current-password-input').value = '';
+    document.getElementById('profile-password-input').value = '';
     closeModal('profile-modal');
     if (ws && connected) {
         ws.send(JSON.stringify({ type: 'update_profile', display_name: name }));
     }
-    if (pwd && pwd.length >= 6 && ws && connected) {
-        ws.send(JSON.stringify({ type: 'change_password', new_password: pwd }));
+    if (pwd && ws && connected) {
+        ws.send(JSON.stringify({ type: 'change_password', current_password: currentPwd, new_password: pwd }));
     }
     addSystemMessage('Perfil atualizado');
 }
@@ -1300,7 +1308,8 @@ function backToList() {
 // WEBSOCKET
 // ============================================
 function connect() {
-    const wsUrl = `ws://${host}:${port}/ws?username=${encodeURIComponent(username)}`;
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${wsProtocol}//${window.location.host}/ws`;
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
@@ -1331,11 +1340,13 @@ function connect() {
 function handleMessage(data) {
     switch (data.type) {
         case 'message':
+            if (currentPrivateUser || (data.room && data.room !== currentRoom)) break;
             if (data.from === AI_USERNAME) addAIMessage(data);
             else if (data.from === ORCHESTRATOR_USERNAME) addOrchestratorMessage(data);
             else addMessage(data);
             break;
         case 'file':
+            if (currentPrivateUser || (data.room && data.room !== currentRoom)) break;
             addFileMessage(data);
             break;
         case 'system':
@@ -1495,7 +1506,7 @@ function addPrivateMessage(m) {
         div.innerHTML = `
             ${!isOwn ? `<div class="sender">${escapeHtml(displayNames[m.from] || m.from)}</div>` : ''}
             <div class="text">${escapeHtml(m.content)}</div>
-            <div class="time">${m.timestamp || ''}</div>
+            <div class="time">${escapeHtml(m.timestamp || '')}</div>
         `;
         c.appendChild(div);
         c.scrollTop = c.scrollHeight;
@@ -1523,7 +1534,7 @@ function displayPrivateHistory(data) {
         div.innerHTML = `
             ${!isOwn ? `<div class="sender">${escapeHtml(displayNames[m.from] || m.from)}</div>` : ''}
             <div class="text">${escapeHtml(m.content)}</div>
-            <div class="time">${m.timestamp || ''}</div>
+            <div class="time">${escapeHtml(m.timestamp || '')}</div>
         `;
         c.appendChild(div);
     });
@@ -1532,23 +1543,23 @@ function displayPrivateHistory(data) {
 
 function renderEventCard(e) {
     const disc = userDisciplines.find(d => d.name === e.discipline);
-    const borderColor = disc ? disc.color : 'var(--accent)';
+    const borderColor = disc ? sanitizeHexColor(disc.color) : 'var(--accent)';
     const dateStr = e.date
         ? new Date(e.date + 'T00:00').toLocaleDateString('pt-BR', {day:'2-digit', month:'short'})
         : '';
     return `
         <div class="event-card ${e.done ? 'done' : ''}" style="border-left-color:${borderColor};">
-            <div class="event-info" onclick="toggleEvent('${e.id}')">
+            <div class="event-info" onclick="toggleEvent('${escapeAttr(e.id)}')">
                 <div class="event-title">${escapeHtml(e.title)}</div>
                 <div class="event-meta">
-                    <span>📅 ${dateStr}</span>
-                    ${e.time ? `<span>🕐 ${e.time}</span>` : ''}
+                    <span>📅 ${escapeHtml(dateStr)}</span>
+                    ${e.time ? `<span>🕐 ${escapeHtml(e.time)}</span>` : ''}
                     ${e.discipline ? `<span>📚 ${escapeHtml(e.discipline)}</span>` : ''}
                 </div>
             </div>
             <div class="event-actions">
-                <button onclick="event.stopPropagation();toggleEvent('${e.id}')" title="Concluir">${e.done ? '↩️' : '✅'}</button>
-                <button onclick="event.stopPropagation();deleteEvent('${e.id}')" title="Excluir">🗑️</button>
+                <button onclick="event.stopPropagation();toggleEvent('${escapeAttr(e.id)}')" title="Concluir">${e.done ? '↩️' : '✅'}</button>
+                <button onclick="event.stopPropagation();deleteEvent('${escapeAttr(e.id)}')" title="Excluir">🗑️</button>
             </div>
         </div>
     `;
@@ -1571,7 +1582,7 @@ function renderDisciplinesList() {
 
 function renderDisciplineCard(d) {
     return `
-        <div class="discipline-card" style="border-left-color:${d.color};">
+        <div class="discipline-card" style="border-left-color:${sanitizeHexColor(d.color)};">
             <div class="disc-info">
                 <div class="disc-name">${escapeHtml(d.name)}</div>
                 <div class="disc-meta">
@@ -1579,7 +1590,7 @@ function renderDisciplineCard(d) {
                     ${d.schedule ? ` • 🕐 ${escapeHtml(d.schedule)}` : ''}
                 </div>
             </div>
-            <button class="disc-del" onclick="deleteDiscipline('${d.id}')" title="Excluir">🗑️</button>
+            <button class="disc-del" onclick="deleteDiscipline('${escapeAttr(d.id)}')" title="Excluir">🗑️</button>
         </div>
     `;
 }
@@ -1699,8 +1710,8 @@ function addMessage(m, skipScroll) {
     div.innerHTML = `
         ${!isOwn ? `<div class="sender">${escapeHtml(displayNames[m.from] || m.from)}${isOwner ? '<span class="owner-badge">👑</span>' : ''}</div>` : ''}
         <div class="text">${escapeHtml(m.content || m.message || '')}</div>
-        <div class="time">${m.timestamp || ''}</div>
-        ${isOwn ? `<button class="delete-btn" onclick="deleteMessage('${m.id}')" title="Apagar">✕</button>` : ''}
+        <div class="time">${escapeHtml(m.timestamp || '')}</div>
+        ${isOwn ? `<button class="delete-btn" onclick="deleteMessage('${escapeAttr(m.id)}')" title="Apagar">✕</button>` : ''}
     `;
     c.appendChild(div);
     if (!skipScroll) c.scrollTop = c.scrollHeight;
@@ -1715,7 +1726,7 @@ function addAIMessage(m, skipScroll) {
     div.innerHTML = `
         <div class="sender ai-sender">🤖 IA DeepCord</div>
         <div class="text">${escapeHtml(m.content)}</div>
-        <div class="time">${m.timestamp || ''}</div>
+        <div class="time">${escapeHtml(m.timestamp || '')}</div>
     `;
     c.appendChild(div);
     if (!skipScroll) c.scrollTop = c.scrollHeight;
@@ -1731,7 +1742,7 @@ function addOrchestratorMessage(m, skipScroll) {
     div.innerHTML = `
         <div class="sender orchestrator-sender">🧠 Orquestrador DeepCord</div>
         <div class="text">${escapeHtml(m.content)}</div>
-        <div class="time">${m.timestamp || ''}</div>
+        <div class="time">${escapeHtml(m.timestamp || '')}</div>
     `;
     c.appendChild(div);
     if (!skipScroll) c.scrollTop = c.scrollHeight;
@@ -1750,13 +1761,16 @@ function addFileMessage(m, skipScroll) {
     else if (ext === 'pdf') { icon = '📄'; kind = 'pdf'; }
     else if (['doc','docx'].includes(ext)) { icon = '📝'; kind = 'doc'; }
 
+    const safePath = sanitizeRelativePath(m.file_path);
+    const safePathHtml = escapeHtml(safePath);
+
     let preview = '';
-    if (kind === 'image') {
-        preview = `<img class="msg-image" src="${m.file_path}" onclick="window.open('${m.file_path}', '_blank')">`;
-    } else if (kind === 'audio') {
-        preview = `<audio controls src="${m.file_path}"></audio>`;
-    } else if (kind === 'video') {
-        preview = `<video controls src="${m.file_path}" style="max-height:320px;"></video>`;
+    if (safePath && kind === 'image') {
+        preview = `<img class="msg-image" src="${safePathHtml}" data-open-url="${safePathHtml}">`;
+    } else if (safePath && kind === 'audio') {
+        preview = `<audio controls src="${safePathHtml}"></audio>`;
+    } else if (safePath && kind === 'video') {
+        preview = `<video controls src="${safePathHtml}" style="max-height:320px;"></video>`;
     }
 
     const div = document.createElement('div');
@@ -1764,7 +1778,7 @@ function addFileMessage(m, skipScroll) {
     div.id = `msg-${m.id}`;
     div.innerHTML = `
         ${!isOwn ? `<div class="sender">${escapeHtml(displayNames[m.from] || m.from)}</div>` : ''}
-        <div class="file-attachment" onclick="window.open('${m.file_path}', '_blank')">
+        <div class="file-attachment" data-open-url="${safePathHtml}">
             <span class="file-icon">${icon}</span>
             <div class="file-info">
                 <div class="file-name">${escapeHtml(m.file_name)}</div>
@@ -1773,9 +1787,14 @@ function addFileMessage(m, skipScroll) {
             <span class="download-icon">⬇️</span>
         </div>
         ${preview}
-        <div class="time">${m.timestamp || ''}</div>
-        ${isOwn ? `<button class="delete-btn" onclick="deleteFileMessage('${m.id}')" title="Apagar">✕</button>` : ''}
+        <div class="time">${escapeHtml(m.timestamp || '')}</div>
+        ${isOwn ? `<button class="delete-btn" onclick="deleteFileMessage('${escapeAttr(m.id)}')" title="Apagar">✕</button>` : ''}
     `;
+    div.querySelectorAll('.file-attachment, .msg-image').forEach((el) => {
+        el.addEventListener('click', () => {
+            if (safePath) window.open(safePath, '_blank', 'noopener,noreferrer');
+        });
+    });
     c.appendChild(div);
     if (!skipScroll) c.scrollTop = c.scrollHeight;
 }
@@ -2445,12 +2464,30 @@ function logout() {
 // ============================================
 function escapeHtml(text) {
     if (text === null || text === undefined) return '';
-    const div = document.createElement('div');
-    div.textContent = String(text);
-    return div.innerHTML;
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 function escapeAttr(text) {
-    return String(text).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    return String(text ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/&/g, '&amp;')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\r/g, '')
+        .replace(/\n/g, '');
+}
+function sanitizeHexColor(color, fallback = '#4facfe') {
+    return /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? color : fallback;
+}
+function sanitizeRelativePath(url) {
+    const val = String(url || '');
+    return /^\/(uploads|api\/materials\/file)\/[^\s"'<>]+$/.test(val) ? val : '';
 }
 function formatSize(bytes) {
     if (!bytes) return '0 B';

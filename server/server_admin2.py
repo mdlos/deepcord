@@ -11,6 +11,8 @@ import json
 import logging
 import base64
 import os
+import threading
+import time
 import uuid
 import hashlib
 import secrets
@@ -18,6 +20,7 @@ import aiohttp
 from datetime import datetime, timedelta
 from aiohttp import web, WSMsgType
 from pathlib import Path
+from security_utils import hash_password, verify_password
 
 # ============================================
 # ORQUESTRADOR (módulo externo)
@@ -34,11 +37,33 @@ logger = logging.getLogger(__name__)
 
 
 class ChatServer:
+    ALLOWED_UPLOAD_EXTENSIONS = {
+        '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.txt', '.md', '.csv',
+        '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip',
+        '.mp3', '.wav', '.m4a', '.ogg', '.mp4', '.webm', '.mov'
+    }
+    MAX_WS_UPLOAD_BYTES = 25 * 1024 * 1024
+
+    @staticmethod
+    def _safe_resolve_under(base_dir: Path, rel_path: str):
+        if not rel_path or '\x00' in rel_path or '\\' in rel_path or rel_path.startswith('/'):
+            return None
+        rel = Path(rel_path)
+        if rel.is_absolute() or rel.drive or '..' in rel.parts:
+            return None
+        base = base_dir.resolve()
+        target = (base / rel).resolve()
+        if not target.is_relative_to(base) or not target.is_file():
+            return None
+        return target
+
     def __init__(self, data_file='user_data.json'):
         # WebSocket ativos (memória)
         self.clients = {}
         # Sessões HTTP admin (memória)
         self.sessions = {}
+        # Sessões HTTP/WS de usuários (memória)
+        self.user_sessions = {}
 
         # Arquivo de persistência
         self.data_file = data_file
@@ -56,14 +81,17 @@ class ChatServer:
         self.private_messages = {}   # {key: [msg, ...]}
 
         # IA
-        self.ollama_host = "http://localhost:11434"
-        self.ollama_model = "phi3"
+        self.ollama_host = os.environ.get("DEEPCORD_OLLAMA_HOST", "http://localhost:11434")
+        self.ollama_model = os.environ.get("DEEPCORD_OLLAMA_MODEL", "phi3")
+        self.orchestrator_model = os.environ.get("DEEPCORD_ORCHESTRATOR_MODEL", "refinedneuro/refinedtoolcallv5-3b")
         self.ai_username = "🤖 IA DeepCord"
         self.orchestrator_username = "🧠 Orquestrador"
         self.ollama_available = False
+        self._whisper_model = None
 
         # Setup
         self.app = web.Application(client_max_size=50 * 1024 * 1024)
+        self.app.on_cleanup.append(self._on_cleanup)
         self.setup_routes()
         os.makedirs('uploads', exist_ok=True)
         os.makedirs('conhecimento', exist_ok=True)
@@ -80,7 +108,7 @@ class ChatServer:
             try:
                 self.orchestrator = Orchestrator(
                     ollama_host=self.ollama_host,
-                    model="refinedneuro/refinedtoolcallv5-3b",
+                    model=self.orchestrator_model,
                     knowledge_base="conhecimento"
                 )
                 logger.info("🧠 Orquestrador inicializado")
@@ -94,6 +122,10 @@ class ChatServer:
         # Garantir usuário do orquestrador no JSON
         self.ensure_orchestrator_user()
 
+    async def _on_cleanup(self, app):
+        if getattr(self, 'orchestrator', None):
+            await self.orchestrator.close()
+
     # ============================================
     # GARANTIR USUÁRIO ORQUESTRADOR
     # ============================================
@@ -101,7 +133,7 @@ class ChatServer:
         """Garante que o usuário orquestrador existe no JSON."""
         if self.orchestrator_username not in self.users:
             self.users[self.orchestrator_username] = {
-                'password': hashlib.sha256('no_login_orq'.encode()).hexdigest(),
+                'password': hash_password(secrets.token_hex(32)),
                 'is_admin': False,
                 'email': 'orq@chat.com',
                 'created_at': datetime.now().isoformat()
@@ -152,6 +184,7 @@ class ChatServer:
             return False
 
     def save_data(self):
+        tmp_path = f"{self.data_file}.tmp"
         try:
             rooms_serializable = {}
             for rname, rdata in self.rooms.items():
@@ -171,13 +204,20 @@ class ChatServer:
                 'profile_photos': self.profile_photos,
                 'private_messages': self.private_messages,
             }
-            with open(self.data_file, 'w', encoding='utf-8') as f:
+            with open(tmp_path, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, ensure_ascii=False, default=str)
+                f.flush()
+            os.replace(tmp_path, self.data_file)
         except Exception as e:
             logger.error(f"Erro ao salvar dados: {e}")
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
 
     def create_defaults(self):
-        admin_password = hashlib.sha256("admin123".encode()).hexdigest()
+        admin_password = hash_password("admin123")
         self.users['admin'] = {
             'password': admin_password,
             'is_admin': True,
@@ -185,7 +225,7 @@ class ChatServer:
             'created_at': datetime.now().isoformat()
         }
 
-        demo_password = hashlib.sha256("demo123".encode()).hexdigest()
+        demo_password = hash_password("demo123")
         self.users['demo'] = {
             'password': demo_password,
             'is_admin': False,
@@ -195,7 +235,7 @@ class ChatServer:
 
         # Usuário IA
         self.users[self.ai_username] = {
-            'password': hashlib.sha256('no_login_ai'.encode()).hexdigest(),
+            'password': hash_password(secrets.token_hex(32)),
             'is_admin': False,
             'email': 'ai@chat.com',
             'created_at': datetime.now().isoformat()
@@ -203,7 +243,7 @@ class ChatServer:
 
         # Usuário Orquestrador
         self.users[self.orchestrator_username] = {
-            'password': hashlib.sha256('no_login_orq'.encode()).hexdigest(),
+            'password': hash_password(secrets.token_hex(32)),
             'is_admin': False,
             'email': 'orq@chat.com',
             'created_at': datetime.now().isoformat()
@@ -236,6 +276,7 @@ class ChatServer:
         self.app.router.add_get('/api/status', self.handle_status)
         self.app.router.add_get('/api/users', self.handle_get_users)
         self.app.router.add_get('/api/rooms', self.handle_get_rooms)
+        self.app.router.add_get('/api/rooms/public', self.handle_get_rooms_public)
         self.app.router.add_post('/api/admin/rooms', self.handle_admin_rooms)
         self.app.router.add_post('/api/admin/rooms/delete', self.handle_admin_delete_room)
         self.app.router.add_get('/api/ollama/models', self.handle_ollama_models)
@@ -243,7 +284,6 @@ class ChatServer:
         self.app.router.add_get('/api/materials', self.handle_get_materials)
         self.app.router.add_get('/api/materials/file/{path:.*}', self.handle_get_material_file)
         self.app.router.add_post('/api/orq/upload', self.handle_orq_upload)
-        self.app.router.add_get('/api/debug/clients', self.handle_debug_clients)
         self.app.router.add_get('/uploads/{filename}', self.handle_upload)
         self.app.router.add_post('/api/login', self.handle_login_api)
         self.app.router.add_post('/api/register', self.handle_register)
@@ -259,7 +299,10 @@ class ChatServer:
     async def check_ollama(self):
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{self.ollama_host}/api/tags", timeout=5) as resp:
+                async with session.get(
+                    f"{self.ollama_host}/api/tags",
+                    timeout=aiohttp.ClientTimeout(total=5)
+                ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
                         models = data.get('models', [])
@@ -281,7 +324,10 @@ class ChatServer:
     async def handle_ollama_models(self, request):
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{self.ollama_host}/api/tags") as resp:
+                async with session.get(
+                    f"{self.ollama_host}/api/tags",
+                    timeout=aiohttp.ClientTimeout(total=10)
+                ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
                         return web.json_response({
@@ -299,6 +345,9 @@ class ChatServer:
     # ============================================
     async def handle_get_materials(self, request):
         """Lista todos os materiais disponíveis na pasta conhecimento/."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             base_path = Path('conhecimento')
             base_path.mkdir(parents=True, exist_ok=True)
@@ -332,23 +381,47 @@ class ChatServer:
 
     async def handle_get_material_file(self, request):
         """Serve um arquivo da pasta conhecimento/ para download/visualização."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             rel_path = request.match_info.get('path', '')
-            if not rel_path or '..' in rel_path:
+            if not rel_path:
                 return web.Response(status=400, text='Caminho inválido')
-            base_path = Path('conhecimento').resolve()
-            file_path = (base_path / rel_path).resolve()
-            if not str(file_path).startswith(str(base_path)):
+            rel = Path(rel_path)
+            if (
+                '\x00' in rel_path
+                or '\\' in rel_path
+                or rel_path.startswith('/')
+                or rel.is_absolute()
+                or rel.drive
+                or '..' in rel.parts
+            ):
                 return web.Response(status=403, text='Acesso negado')
-            if not file_path.exists() or not file_path.is_file():
+            base_path = Path('conhecimento')
+            base_resolved = base_path.resolve()
+            candidate = (base_resolved / rel).resolve()
+            if not candidate.is_relative_to(base_resolved):
+                return web.Response(status=403, text='Acesso negado')
+            target = self._safe_resolve_under(base_path, rel_path)
+            if target is None:
                 return web.Response(status=404, text='Arquivo não encontrado')
-            return web.FileResponse(file_path)
+            return web.FileResponse(
+                target,
+                headers={
+                    'Content-Disposition': f'attachment; filename="{target.name}"',
+                    'X-Content-Type-Options': 'nosniff'
+                }
+            )
         except Exception as e:
             logger.error(f"Erro ao servir material: {e}")
-            return web.Response(status=500, text=str(e))
+            return web.Response(status=500, text='Erro interno ao servir arquivo')
 
     async def handle_get_folders(self, request):
         """Lista pastas da base de conhecimento disponíveis para o orquestrador."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         try:
             base_path = Path('conhecimento')
             base_path.mkdir(parents=True, exist_ok=True)
@@ -369,13 +442,14 @@ class ChatServer:
             logger.error(f"Erro ao listar pastas: {e}")
             return web.json_response({'success': False, 'folders': [], 'message': str(e)})
 
-    async def call_ollama(self, prompt, system_prompt=""):
+    async def call_ollama(self, prompt, system_prompt="", model=None):
         if not self.ollama_available:
             return None
         try:
+            selected_model = model or self.ollama_model
             async with aiohttp.ClientSession() as session:
                 payload = {
-                    "model": self.ollama_model,
+                    "model": selected_model,
                     "prompt": prompt,
                     "stream": False,
                     "options": {"temperature": 0.7, "top_p": 0.9, "num_predict": 500}
@@ -400,9 +474,81 @@ class ChatServer:
     def is_admin(self, username):
         return username in self.users and self.users[username].get('is_admin', False)
 
+    def _prune_expired_sessions(self, store):
+        if not store:
+            return
+        now = time.monotonic()
+        expired = [
+            tok for tok, val in list(store.items())
+            if isinstance(val, dict) and val.get('expires_at', 0) <= now
+        ]
+        for tok in expired:
+            store.pop(tok, None)
+
+    def _lookup_session(self, store, token):
+        if not token or store is None:
+            return None
+        entry = store.get(token)
+        if isinstance(entry, dict):
+            if entry.get('expires_at', 0) <= time.monotonic():
+                store.pop(token, None)
+                return None
+            return entry.get('username')
+        if isinstance(entry, str):
+            return entry
+        return None
+
     def get_session_user(self, request):
-        token = request.cookies.get('admin_token', '')
-        return self.sessions.get(token)
+        return self._lookup_session(getattr(self, 'sessions', None), request.cookies.get('admin_token', ''))
+
+    def revoke_user_sessions(self, username):
+        for store_name in ('user_sessions', 'sessions'):
+            store = getattr(self, store_name, None)
+            if not store:
+                continue
+            to_drop = [
+                tok for tok, val in store.items()
+                if (val.get('username') if isinstance(val, dict) else val) == username
+            ]
+            for tok in to_drop:
+                store.pop(tok, None)
+
+    def get_authenticated_user(self, request):
+        user = self._lookup_session(
+            getattr(self, 'user_sessions', None),
+            request.cookies.get('session_token', '')
+        )
+        if not user:
+            user = self.get_session_user(request)
+        if not user:
+            return None
+        users = getattr(self, 'users', None)
+        if users is not None and user not in users:
+            self.revoke_user_sessions(user)
+            return None
+        return user
+
+    def create_user_session(self, username, ttl=86400):
+        if not hasattr(self, 'user_sessions'):
+            self.user_sessions = {}
+        self._prune_expired_sessions(self.user_sessions)
+        token = secrets.token_hex(32)
+        self.user_sessions[token] = {
+            'username': username,
+            'expires_at': time.monotonic() + ttl
+        }
+        return token
+
+    def create_admin_session(self, username, ttl=3600):
+        if not hasattr(self, 'sessions'):
+            self.sessions = {}
+        self._prune_expired_sessions(self.sessions)
+        token = secrets.token_hex(32)
+        self.sessions[token] = {
+            'username': username,
+            'expires_at': time.monotonic() + ttl
+        }
+        return token
 
     async def handle_admin_login_page(self, request):
         return web.FileResponse('public/admin_login.html')
@@ -414,19 +560,28 @@ class ChatServer:
 
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
-        if username not in self.users:
-            return web.json_response({'success': False, 'message': 'Usuário não encontrado'}, status=401)
+        user_info = self.users.get(username)
+        if not user_info:
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
+        ok, needs_rehash = verify_password(password, user_info.get('password', ''))
+        if not ok:
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'}, status=401)
+        if needs_rehash:
+            user_info['password'] = hash_password(password)
+            self.save_data()
         if not self.is_admin(username):
             return web.json_response({'success': False, 'message': 'Acesso negado'}, status=403)
 
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
-        if self.users[username]['password'] != password_hash:
-            return web.json_response({'success': False, 'message': 'Senha incorreta'}, status=401)
-
-        token = secrets.token_hex(32)
-        self.sessions[token] = username
+        token = self.create_admin_session(username)
         response = web.json_response({'success': True, 'message': 'Login', 'username': username})
-        response.set_cookie('admin_token', token, max_age=3600, httponly=True, samesite='Lax')
+        response.set_cookie(
+            'admin_token',
+            token,
+            max_age=3600,
+            httponly=True,
+            samesite='Lax',
+            secure=(getattr(request, 'scheme', 'http') == 'https')
+        )
         return response
 
     async def handle_admin_api_logout(self, request):
@@ -485,6 +640,27 @@ class ChatServer:
             })
         return web.json_response({'success': True, 'rooms': rooms_list})
 
+    async def handle_get_rooms_public(self, request):
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
+        is_adm = self.is_admin(username)
+        visible_rooms = []
+        for rname, rdata in self.rooms.items():
+            members = rdata.get('members', set())
+            if rdata.get('is_private') and username not in members and not is_adm:
+                continue
+            owner = rdata.get('owner', '')
+            visible_rooms.append({
+                'name': rname,
+                'owner': owner,
+                'created_by': owner,
+                'is_private': bool(rdata.get('is_private', False)),
+                'members': list(members),
+                'message_count': len(self.room_messages.get(rname, []))
+            })
+        return web.json_response({'success': True, 'rooms': visible_rooms})
+
     async def handle_admin_rooms(self, request):
         username = self.get_session_user(request)
         if not username or not self.is_admin(username):
@@ -495,12 +671,13 @@ class ChatServer:
         if action == 'create':
             if not room_name or room_name in self.rooms:
                 return web.json_response({'success': False, 'message': 'Sala já existe'})
+            is_private = data.get('private', 'false') == 'true'
             self.rooms[room_name] = {
-                'members': set(),
+                'members': {username},
                 'owner': username,
                 'created_at': datetime.now().isoformat(),
                 'password': None,
-                'is_private': False
+                'is_private': is_private
             }
             self.room_messages[room_name] = []
             self.save_data()
@@ -563,12 +740,16 @@ class ChatServer:
             password = data.get('password', '')
             email = data.get('email', '')
             is_admin = data.get('is_admin', 'false') == 'true'
+            if not username or len(username) < 3:
+                return web.json_response({'success': False, 'message': 'Usuário mín 3'})
+            if username in (self.ai_username, self.orchestrator_username):
+                return web.json_response({'success': False, 'message': 'Nome reservado'})
             if not password or len(password) < 6:
                 return web.json_response({'success': False, 'message': 'Senha mín 6'})
             if username in self.users:
                 return web.json_response({'success': False, 'message': 'Já existe'})
             self.users[username] = {
-                'password': hashlib.sha256(password.encode()).hexdigest(),
+                'password': hash_password(password),
                 'is_admin': is_admin,
                 'email': email,
                 'created_at': datetime.now().isoformat()
@@ -591,7 +772,7 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Usuário não encontrado'})
         if len(new_password) < 6:
             return web.json_response({'success': False, 'message': 'Senha mín 6'})
-        self.users[username]['password'] = hashlib.sha256(new_password.encode()).hexdigest()
+        self.users[username]['password'] = hash_password(new_password)
         self.save_data()
         if username in self.clients:
             try:
@@ -614,6 +795,7 @@ class ChatServer:
         if username == admin_user or username == 'admin':
             return web.json_response({'success': False, 'message': 'Não pode apagar'})
         del self.users[username]
+        self.revoke_user_sessions(username)
         for room in self.rooms.values():
             room['members'].discard(username)
         self.user_events.pop(username, None)
@@ -665,36 +847,32 @@ class ChatServer:
         return web.FileResponse('public/chat.html')
 
     async def handle_upload(self, request):
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
         filename = request.match_info.get('filename', '')
-        filepath = Path('uploads') / filename
-        if filepath.exists():
-            return web.FileResponse(filepath)
-        return web.Response(status=404)
+        if '/' in filename:
+            return web.Response(status=404)
+        target = self._safe_resolve_under(Path('uploads'), filename)
+        if target is None:
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={
+                'Content-Disposition': f'attachment; filename="{target.name}"',
+                'X-Content-Type-Options': 'nosniff',
+                'Content-Security-Policy': 'sandbox'
+            }
+        )
 
     async def handle_static(self, request):
-        path = request.match_info.get('path', '')
-        file_path = Path('public') / path
-        if file_path.exists():
-            return web.FileResponse(file_path)
-        return web.Response(status=404)
-
-    async def handle_debug_clients(self, request):
-        """DEBUG: mostra os clientes WebSocket conectados."""
-        try:
-            clients_info = []
-            for u, ws in self.clients.items():
-                clients_info.append({
-                    'username': u,
-                    'closed': getattr(ws, 'closed', None),
-                    'id': id(ws)
-                })
-            return web.json_response({
-                'total': len(self.clients),
-                'users': list(self.clients.keys()),
-                'clients': clients_info
-            })
-        except Exception as e:
-            return web.json_response({'error': str(e)}, status=500)
+        rel_path = request.match_info.get('path', '')
+        target = self._safe_resolve_under(Path('public'), rel_path)
+        if target is None:
+            return web.Response(status=404)
+        if target.suffix.lower() == '.py':
+            return web.Response(status=403, text='Acesso negado')
+        return web.FileResponse(target)
 
     async def handle_status(self, request):
         return web.json_response({
@@ -705,7 +883,7 @@ class ChatServer:
             'ollama': {'available': self.ollama_available, 'model': self.ollama_model},
             'orchestrator': {
                 'available': self.orchestrator is not None,
-                'model': 'refinedneuro/refinedtoolcallv5-3b'
+                'model': getattr(self, 'orchestrator_model', 'refinedneuro/refinedtoolcallv5-3b')
             },
             'persistence': 'json'
         })
@@ -717,25 +895,35 @@ class ChatServer:
         data = await request.post()
         username = data.get('username', '')
         password = data.get('password', '')
-        if not username or not password:
+        if not username or not password or username not in self.users:
             return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
-        if username not in self.users:
-            return web.json_response({'success': False, 'message': 'Usuário não encontrado'})
-        pw_hash = hashlib.sha256(password.encode()).hexdigest()
-        if self.users[username]['password'] != pw_hash:
-            return web.json_response({'success': False, 'message': 'Senha incorreta'})
-        return web.json_response({
+        ok, needs_rehash = verify_password(password, self.users[username].get('password', ''))
+        if not ok:
+            return web.json_response({'success': False, 'message': 'Credenciais inválidas'})
+        if needs_rehash:
+            self.users[username]['password'] = hash_password(password)
+            self.save_data()
+        token = self.create_user_session(username)
+        response = web.json_response({
             'success': True, 'message': 'Login',
             'username': username,
             'is_admin': self.users[username].get('is_admin', False)
         })
+        response.set_cookie(
+            'session_token',
+            token,
+            max_age=86400,
+            httponly=True,
+            samesite='Lax',
+            secure=(getattr(request, 'scheme', 'http') == 'https')
+        )
+        return response
 
     async def handle_register(self, request):
         data = await request.post()
         username = data.get('username', '')
         password = data.get('password', '')
         email = data.get('email', '')
-        is_admin = data.get('is_admin', 'false') == 'true'
 
         if not username or not password:
             return web.json_response({'success': False, 'message': 'Obrigatório'})
@@ -749,15 +937,15 @@ class ChatServer:
             return web.json_response({'success': False, 'message': 'Já existe'})
 
         self.users[username] = {
-            'password': hashlib.sha256(password.encode()).hexdigest(),
-            'is_admin': is_admin,
+            'password': hash_password(password),
+            'is_admin': False,
             'email': email,
             'created_at': datetime.now().isoformat()
         }
         if 'geral' in self.rooms:
             self.rooms['geral']['members'].add(username)
         self.save_data()
-        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': is_admin})
+        return web.json_response({'success': True, 'message': 'Registrado', 'is_admin': False})
 
     # ============================================
     # WEBSOCKET
@@ -838,14 +1026,14 @@ class ChatServer:
             logger.error(f"Erro ao enviar lembrete: {e}")
 
     async def handle_websocket(self, request):
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(heartbeat=30.0, max_msg_size=35 * 1024 * 1024)
         await ws.prepare(request)
 
-        username = request.query.get('username', 'anonimo')
+        username = self.get_authenticated_user(request)
         logger.info(f"=== CONEXÃO: {username} ===")
 
-        if username not in self.users:
-            await ws.close(1008, "Usuário desconhecido")
+        if not username or username not in self.users:
+            await ws.close(code=1008, message=b"Autenticacao obrigatoria")
             return ws
 
         self.clients[username] = ws
@@ -891,9 +1079,8 @@ class ChatServer:
         except Exception as e:
             logger.error(f'Erro: {e}')
         finally:
-            self.clients.pop(username, None)
-            for room in self.rooms.values():
-                room['members'].discard(username)
+            if self.clients.get(username) is ws:
+                self.clients.pop(username, None)
             await self.broadcast({'type': 'system', 'content': f'{username} saiu'})
             await self.send_user_list()
             logger.info(f"{username} desconectado")
@@ -1028,7 +1215,7 @@ class ChatServer:
                 'members': {username},
                 'owner': username,
                 'created_at': datetime.now().isoformat(),
-                'password': password,
+                'password': hash_password(password),
                 'is_private': True
             }
             self.room_messages[room_name] = []
@@ -1056,9 +1243,14 @@ class ChatServer:
                     await self.send_room_list()
                 return
 
-            if room_data.get('password') != password:
+            stored_room_pwd = room_data.get('password') or ''
+            ok, needs_rehash = verify_password(password, stored_room_pwd)
+            if not ok:
                 await self.send_error(username, '❌ Senha incorreta')
                 return
+            if needs_rehash:
+                room_data['password'] = hash_password(password)
+                self.save_data()
 
             if username in room_data['members']:
                 await self.send_history(self.clients[username], username, room_name)
@@ -1111,9 +1303,10 @@ class ChatServer:
                     ]
                     if msg_id in self.file_messages:
                         try:
-                            fp = self.file_messages[msg_id]
-                            if os.path.exists(fp):
-                                os.remove(fp)
+                            uploads_base = Path('uploads').resolve()
+                            disk_path = Path(self.file_messages[msg_id]).resolve()
+                            if disk_path.is_relative_to(uploads_base) and disk_path.is_file():
+                                os.remove(disk_path)
                         except Exception:
                             pass
                         del self.file_messages[msg_id]
@@ -1141,9 +1334,10 @@ class ChatServer:
                     ]
                     if msg_id in self.file_messages:
                         try:
-                            fp = self.file_messages[msg_id]
-                            if os.path.exists(fp):
-                                os.remove(fp)
+                            uploads_base = Path('uploads').resolve()
+                            disk_path = Path(self.file_messages[msg_id]).resolve()
+                            if disk_path.is_relative_to(uploads_base) and disk_path.is_file():
+                                os.remove(disk_path)
                         except Exception:
                             pass
                         del self.file_messages[msg_id]
@@ -1215,11 +1409,9 @@ class ChatServer:
 
         elif msg_type == 'ai_request':
             prompt = data.get('prompt', '')
-            model = data.get('model', self.ollama_model)
-            if model != self.ollama_model:
-                self.ollama_model = model
+            model = data.get('model') or None
             if prompt:
-                await self.handle_ai_request(username, prompt, room)
+                await self.handle_ai_request(username, prompt, room, model=model)
 
         # LISTAS
         elif msg_type == 'get_users':
@@ -1292,7 +1484,7 @@ class ChatServer:
                 'content': content,
                 'timestamp': datetime.now().strftime('%H:%M:%S')
             }
-            key = '_'.join(sorted([username, to_user]))
+            key = self._dm_key(username, to_user)
             if key not in self.private_messages:
                 self.private_messages[key] = []
             self.private_messages[key].append(msg)
@@ -1333,6 +1525,9 @@ class ChatServer:
                 await self.send_room_list()
 
         elif msg_type == 'delete_room':
+            if room == 'geral':
+                await self.send_error(username, 'Não é possível apagar a sala geral')
+                return
             if self.rooms[room]['owner'] != username:
                 await self.send_error(username, 'Apenas o criador pode apagar')
                 return
@@ -1347,6 +1542,15 @@ class ChatServer:
                         pass
             del self.rooms[room]
             self.room_messages.pop(room, None)
+            if hasattr(self, 'message_ids'):
+                removed_ids = [
+                    mid for mid, info in list(self.message_ids.items())
+                    if isinstance(info, dict) and info.get('room') == room
+                ]
+                for mid in removed_ids:
+                    self.message_ids.pop(mid, None)
+                    if hasattr(self, 'file_messages'):
+                        self.file_messages.pop(mid, None)
             self.save_data()
             await self.send_room_list()
 
@@ -1359,9 +1563,15 @@ class ChatServer:
                 await self.send_user_list()
 
         elif msg_type == 'change_password':
+            current_pwd = data.get('current_password', '')
             new_pwd = data.get('new_password', '')
+            stored_hash = self.users.get(username, {}).get('password', '')
+            ok, _ = verify_password(current_pwd, stored_hash) if current_pwd else (False, False)
+            if not ok:
+                await self.send_error(username, 'Senha atual incorreta')
+                return
             if len(new_pwd) >= 6:
-                self.users[username]['password'] = hashlib.sha256(new_pwd.encode()).hexdigest()
+                self.users[username]['password'] = hash_password(new_pwd)
                 self.save_data()
                 try:
                     await self.clients[username].send_json({
@@ -1377,7 +1587,7 @@ class ChatServer:
             other = data.get('other', '').strip()
             if not other:
                 return
-            key = '_'.join(sorted([username, other]))
+            key = self._dm_key(username, other)
             history = self.private_messages.get(key, [])
             try:
                 await self.clients[username].send_json({
@@ -1389,6 +1599,7 @@ class ChatServer:
                 pass
 
         elif msg_type == 'logout':
+            self.revoke_user_sessions(username)
             if username in self.clients:
                 await self.clients[username].close()
 
@@ -1397,20 +1608,26 @@ class ChatServer:
     # ============================================
     async def handle_orq_upload(self, request):
         """Recebe arquivo (PDF, texto, áudio, vídeo, imagem) e analisa com o orquestrador."""
+        username = self.get_authenticated_user(request)
+        if not username:
+            return web.json_response({'success': False, 'message': 'Autenticação obrigatória'}, status=401)
+
         room = 'geral'
+        typing_sent = False
         try:
             data = await request.post()
             arquivo = data.get('file')
             pergunta = (data.get('question') or '').strip()
             room = data.get('room', 'geral')
-            username = data.get('username', '')
 
+            if username not in self.users:
+                return web.json_response({'success': False, 'message': 'Usuário inválido'}, status=401)
+            if username not in self.rooms.get(room, {}).get('members', set()):
+                return web.json_response({'success': False, 'message': 'Você não é membro desta sala'}, status=403)
             if not arquivo or not hasattr(arquivo, 'filename'):
                 return web.json_response({'success': False, 'message': 'Arquivo não enviado'})
             if not pergunta:
                 return web.json_response({'success': False, 'message': 'Digite uma pergunta'})
-            if not username or username not in self.users:
-                return web.json_response({'success': False, 'message': 'Usuário inválido'})
             if not self.orchestrator:
                 return web.json_response({'success': False, 'message': 'Orquestrador indisponível'})
 
@@ -1432,6 +1649,7 @@ class ChatServer:
                     pass
                 return web.json_response({'success': False, 'message': f'Não foi possível extrair conteúdo de {ext}'})
 
+            typing_sent = True
             await self.broadcast({
                 'type': 'typing', 'from': self.orchestrator_username, 'is_typing': True
             }, room)
@@ -1480,12 +1698,35 @@ class ChatServer:
             logger.error(f"Erro no upload para orquestrador: {e}")
             return web.json_response({'success': False, 'message': str(e)})
         finally:
+            if typing_sent:
+                try:
+                    await self.broadcast({
+                        'type': 'typing', 'from': self.orchestrator_username, 'is_typing': False
+                    }, room)
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _extract_pdf_sync(path_str: str) -> str:
+        try:
+            import pymupdf4llm
+            return pymupdf4llm.to_markdown(path_str)
+        except ImportError:
             try:
-                await self.broadcast({
-                    'type': 'typing', 'from': self.orchestrator_username, 'is_typing': False
-                }, room)
-            except Exception:
-                pass
+                import pypdf
+                reader = pypdf.PdfReader(path_str)
+                return "\n".join((p.extract_text() or '') for p in reader.pages)
+            except ImportError:
+                return ""
+
+    @staticmethod
+    def _extract_docx_sync(path_str: str) -> str:
+        try:
+            import docx
+            doc = docx.Document(path_str)
+            return "\n".join(p.text for p in doc.paragraphs)
+        except ImportError:
+            return ""
 
     async def _extract_content_from_file(self, path: Path, pergunta: str = "") -> str:
         """Extrai conteúdo de arquivo (texto, áudio, imagem)."""
@@ -1494,23 +1735,9 @@ class ChatServer:
             if ext in ('.md', '.txt', '.csv', '.log', '.json', '.xml', '.html', '.py', '.js', '.css'):
                 return path.read_text(encoding='utf-8', errors='ignore')
             elif ext == '.pdf':
-                try:
-                    import pymupdf4llm
-                    return pymupdf4llm.to_markdown(str(path))
-                except ImportError:
-                    try:
-                        import pypdf
-                        reader = pypdf.PdfReader(str(path))
-                        return "\n".join((p.extract_text() or '') for p in reader.pages)
-                    except ImportError:
-                        return ""
+                return await asyncio.to_thread(self._extract_pdf_sync, str(path))
             elif ext in ('.docx', '.doc'):
-                try:
-                    import docx
-                    doc = docx.Document(str(path))
-                    return "\n".join(p.text for p in doc.paragraphs)
-                except ImportError:
-                    return ""
+                return await asyncio.to_thread(self._extract_docx_sync, str(path))
             elif ext in ('.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.wma',
                          '.mp4', '.webm', '.mkv', '.mov', '.avi'):
                 return await self._transcribe_audio_video(path)
@@ -1520,18 +1747,34 @@ class ChatServer:
             logger.error(f"Erro ao extrair conteúdo: {e}")
         return ""
 
+    _whisper_lock = threading.Lock()
+
+    def _get_whisper_model(self):
+        model = getattr(self, '_whisper_model', None)
+        if model is None:
+            with self._whisper_lock:
+                model = getattr(self, '_whisper_model', None)
+                if model is None:
+                    from faster_whisper import WhisperModel
+                    model = WhisperModel("small", device="cpu", compute_type="int8")
+                    self._whisper_model = model
+        return model
+
+    def _transcribe_sync(self, path_str: str) -> str:
+        model = self._get_whisper_model()
+        segments, _ = model.transcribe(str(path_str), language="pt", vad_filter=True, beam_size=5)
+        return " ".join(seg.text.strip() for seg in segments)
+
     async def _transcribe_audio_video(self, path: Path) -> str:
         """Transcreve áudio/vídeo com faster-whisper."""
         try:
-            from faster_whisper import WhisperModel
+            import faster_whisper  # noqa: F401
         except ImportError:
             logger.error("faster-whisper não instalado")
             return ""
         try:
             logger.info(f"🎙️ Transcrevendo: {path.name}")
-            model = WhisperModel("small", device="cpu", compute_type="int8")
-            segments, info = model.transcribe(str(path), language="pt", vad_filter=True, beam_size=5)
-            texto = " ".join(seg.text.strip() for seg in segments)
+            texto = await asyncio.to_thread(self._transcribe_sync, str(path))
             logger.info(f"✅ Transcrição concluída ({len(texto)} chars)")
             return texto
         except Exception as e:
@@ -1621,46 +1864,68 @@ class ChatServer:
             await self.send_error(username, 'Você não é membro desta sala')
             return
 
-        unique_name = f"{uuid.uuid4().hex[:8]}_{filename}"
-        disk_path = f"uploads/{unique_name}"
+        safe_display = Path(filename.replace('\\', '/')).name
+        ext = Path(safe_display).suffix.lower()
+        if not safe_display or ext not in self.ALLOWED_UPLOAD_EXTENSIONS:
+            await self.send_error(username, 'Tipo de arquivo não permitido')
+            return
 
         if file_data.startswith('data:'):
             file_data = file_data.split(',', 1)[1]
 
         try:
+            raw_bytes = base64.b64decode(file_data, validate=True)
+        except Exception:
+            try:
+                raw_bytes = base64.b64decode(file_data)
+            except Exception:
+                await self.send_error(username, 'Dados de arquivo inválidos')
+                return
+
+        if len(raw_bytes) > self.MAX_WS_UPLOAD_BYTES:
+            await self.send_error(username, 'Arquivo excede o limite permitido (25MB)')
+            return
+
+        uploads_dir = Path('uploads')
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        unique_name = f"{uuid.uuid4().hex}{ext}"
+        disk_path = uploads_dir / unique_name
+        web_path = f"/uploads/{unique_name}"
+
+        try:
             with open(disk_path, 'wb') as f:
-                f.write(base64.b64decode(file_data))
-            size = os.path.getsize(disk_path)
+                f.write(raw_bytes)
+            size = len(raw_bytes)
 
             msg_id = uuid.uuid4().hex[:8]
             msg = {
                 'id': msg_id,
                 'type': 'file',
                 'from': username,
-                'file_name': filename,
-                'file_path': f'/uploads/{unique_name}',
+                'file_name': safe_display,
+                'file_path': web_path,
                 'file_size': size,
                 'timestamp': datetime.now().strftime('%H:%M:%S'),
                 'room': room
             }
             self.message_ids[msg_id] = {'username': username, 'room': room}
-            self.file_messages[msg_id] = disk_path
+            self.file_messages[msg_id] = str(disk_path)
             if room not in self.room_messages:
                 self.room_messages[room] = []
             self.room_messages[room].append(msg)
             self.save_data()
             await self.broadcast(msg, room)
-            logger.info(f"📎 Arquivo: {filename} por {username}")
+            logger.info(f"📎 Arquivo: {safe_display} por {username}")
         except Exception as e:
             logger.error(f"Erro ao salvar arquivo: {e}")
             await self.send_error(username, 'Erro ao enviar arquivo')
 
-    async def handle_ai_request(self, username, prompt, room):
+    async def handle_ai_request(self, username, prompt, room, model=None):
         logger.info(f"🤖 IA: {username} → {prompt[:80]}")
         await self.broadcast({'type': 'typing', 'from': self.ai_username, 'is_typing': True}, room)
 
         system = 'Você é um assistente útil chamado "IA DeepCord". Responda de forma clara e concisa.'
-        response = await self.call_ollama(prompt, system)
+        response = await self.call_ollama(prompt, system, model=model)
 
         await self.broadcast({'type': 'typing', 'from': self.ai_username, 'is_typing': False}, room)
 
@@ -1771,13 +2036,20 @@ class ChatServer:
             except Exception:
                 pass
 
+    @staticmethod
+    def _dm_key(user_a: str, user_b: str) -> str:
+        return json.dumps(sorted([user_a, user_b]))
+
     async def broadcast(self, message, room='geral'):
-        """Envia para TODOS os clientes conectados."""
+        """Envia para os membros da sala (ou todos os clientes se room for None)."""
         data = json.dumps(message)
+        allowed = set(self.rooms.get(room, {}).get('members', set())) if room is not None else None
         enviados = 0
         falhas = 0
         disconnected = []
         for username, ws in list(self.clients.items()):
+            if allowed is not None and username not in allowed:
+                continue
             try:
                 await ws.send_str(data)
                 enviados += 1
@@ -1790,7 +2062,9 @@ class ChatServer:
         logger.info(f"⏱️ broadcast: clientes={len(self.clients)} | enviados={enviados} | falhas={falhas}")
 
 
-    async def run(self, host='0.0.0.0', port=8081):
+    async def run(self, host=None, port=None):
+        host = host if host is not None else os.environ.get("DEEPCORD_HOST", "0.0.0.0")
+        port = int(port if port is not None else os.environ.get("DEEPCORD_PORT", "8081"))
         await self.check_ollama()
         
         # Inicia verificador de lembretes

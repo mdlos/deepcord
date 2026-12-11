@@ -20,12 +20,15 @@ logger = logging.getLogger(__name__)
 
 
 class Orchestrator:
+    ALLOWED_SPECIALISTS = {"phi3", "llava-phi3", "qwen2.5-coder"}
+
     def __init__(self, ollama_host: str, model: str = "refinedneuro/refinedtoolcallv5-3b",
                  knowledge_base: str = "conhecimento"):
         self.ollama_host = ollama_host.rstrip('/')
         self.model = model
         self.knowledge_base = Path(knowledge_base)
         self.knowledge_base.mkdir(parents=True, exist_ok=True)
+        self._http_session: Optional[aiohttp.ClientSession] = None
 
         self.system_prompt = (
             "/no_think\n"
@@ -40,6 +43,17 @@ class Orchestrator:
             "- Se a busca envolver arquivos, use a ferramenta 'buscar_arquivos'.\n"
             "- Se a pergunta for sobre código, delegue para 'qwen2.5-coder'.\n"
         )
+
+    def _get_http_session(self) -> aiohttp.ClientSession:
+        if self._http_session is None or self._http_session.closed:
+            self._http_session = aiohttp.ClientSession()
+        return self._http_session
+
+    async def close(self) -> None:
+        if self._http_session is not None and not self._http_session.closed:
+            await self._http_session.close()
+        self._http_session = None
+
     async def processar_texto_direto(self, texto: str, pergunta: str,
                                       nome_arquivo: str = "documento") -> str:
         """Processa uma pergunta sobre um texto específico (RAG direto sem busca)."""
@@ -72,16 +86,16 @@ class Orchestrator:
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.ollama_host}/api/generate",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=240)
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        resposta = data.get('response', '').strip()
-                        return self._limpar_resposta(resposta)
+            session = self._get_http_session()
+            async with session.post(
+                f"{self.ollama_host}/api/generate",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=240)
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    resposta = data.get('response', '').strip()
+                    return self._limpar_resposta(resposta)
         except Exception as e:
             logger.error(f"Erro ao processar texto: {e}")
 
@@ -114,22 +128,22 @@ class Orchestrator:
         logger.info(f"   📤 Enviando para Ollama ({modelo_visao})...")
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.ollama_host}/api/generate",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=300)
-                ) as resp:
-                    logger.info(f"   📥 Resposta HTTP: {resp.status}")
-                    if resp.status == 200:
-                        data = await resp.json()
-                        resposta = data.get('response', '').strip()
-                        logger.info(f"   ✅ Resposta recebida ({len(resposta)} chars)")
-                        return self._limpar_resposta(resposta)
-                    else:
-                        erro_texto = await resp.text()
-                        logger.error(f"   ❌ Erro {resp.status}: {erro_texto[:300]}")
-                        return f"❌ Erro do Ollama ({resp.status}): {erro_texto[:200]}"
+            session = self._get_http_session()
+            async with session.post(
+                f"{self.ollama_host}/api/generate",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=300)
+            ) as resp:
+                logger.info(f"   📥 Resposta HTTP: {resp.status}")
+                if resp.status == 200:
+                    data = await resp.json()
+                    resposta = data.get('response', '').strip()
+                    logger.info(f"   ✅ Resposta recebida ({len(resposta)} chars)")
+                    return self._limpar_resposta(resposta)
+                else:
+                    erro_texto = await resp.text()
+                    logger.error(f"   ❌ Erro {resp.status}: {erro_texto[:300]}")
+                    return f"❌ Erro do Ollama ({resp.status}): {erro_texto[:200]}"
         except asyncio.TimeoutError:
             logger.error(f"   ❌ Timeout (300s)")
             return "❌ Tempo esgotado ao analisar a imagem. Tente uma imagem menor."
@@ -194,7 +208,7 @@ class Orchestrator:
             sub_pergunta = args.get('pergunta', pergunta)
             resultado = await self._ferramenta_consultar_especialista(agente, sub_pergunta)
         elif nome == 'responder_direto':
-            return args.get('resposta', 'Olá! Como posso ajudar?')
+            return self._limpar_resposta(args.get('resposta', 'Olá! Como posso ajudar?'))
         else:
             return f"❌ Ferramenta desconhecida: {nome}"
 
@@ -268,29 +282,41 @@ class Orchestrator:
         ]
 
     async def _ferramenta_buscar_arquivos(self, pasta: str, query: str) -> str:
-        """Busca em .md, .pdf, .txt e imagens."""
-        pasta = (pasta or '').strip().strip('/').strip('\\')
-        if not pasta or '..' in pasta:
-            pasta = 'conhecimento'
+        """Busca em .md, .pdf, .txt e imagens dentro da base de conhecimento."""
+        base = self.knowledge_base.resolve()
+        pasta_clean = (pasta or '').strip()
 
-        candidates = [
-            self.knowledge_base / pasta,
-            Path(pasta),
-        ]
-        pasta_path = next((p for p in candidates if p.exists() and p.is_dir()), None)
-
-        if not pasta_path:
-            return f"A pasta '{pasta}' não foi encontrada."
+        if not pasta_clean or pasta_clean in ('conhecimento', 'conhecimento/'):
+            pasta_path = base
+        else:
+            pasta_rel = Path(pasta_clean)
+            if (
+                '\x00' in pasta_clean
+                or '\\' in pasta_clean
+                or '..' in pasta_rel.parts
+                or pasta_rel.is_absolute()
+                or pasta_rel.drive
+                or pasta_clean in ('.', './')
+            ):
+                return "Acesso negado: pasta inválida ou fora da base de conhecimento."
+            candidate = (base / pasta_rel).resolve()
+            if not candidate.is_relative_to(base):
+                return "Acesso negado: pasta fora da base de conhecimento."
+            if not candidate.exists() or not candidate.is_dir():
+                return f"Acesso negado ou pasta '{pasta_clean}' não encontrada na base de conhecimento."
+            pasta_path = candidate
 
         logger.info(f"📂 Buscando em: {pasta_path}")
 
         resultados = []
-        termos = [t for t in query.lower().split() if len(t) > 2]
+        termos = [t for t in query.lower().split() if len(t) >= 2]
 
         supported_exts = {'.md', '.txt', '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp'}
 
         for arquivo in pasta_path.rglob("*"):
             if not arquivo.is_file():
+                continue
+            if not arquivo.resolve().is_relative_to(base):
                 continue
             if arquivo.suffix.lower() not in supported_exts:
                 continue
@@ -305,7 +331,7 @@ class Orchestrator:
                 resultados.append(f"--- 📄 {arquivo.name} ---\n{trecho}")
 
         if not resultados:
-            return f"Nenhum resultado encontrado para '{query}' na pasta '{pasta}'."
+            return f"Nenhum resultado encontrado para '{query}' na pasta '{pasta_clean or 'conhecimento'}'."
 
         return "\n\n".join(resultados[:3])
 
@@ -352,6 +378,8 @@ class Orchestrator:
         return ""
 
     async def _ferramenta_consultar_especialista(self, agente: str, pergunta: str) -> str:
+        if agente not in self.ALLOWED_SPECIALISTS:
+            return f"Especialista '{agente}' não permitido."
         logger.info(f"🤖 Consultando especialista: {agente}")
         payload = {
             "model": agente,
@@ -360,16 +388,16 @@ class Orchestrator:
             "options": {"temperature": 0.7, "num_predict": 500}
         }
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.ollama_host}/api/generate",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=120)
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get('response', '').strip()
-                    logger.error(f"Erro {resp.status} ao consultar {agente}")
+            session = self._get_http_session()
+            async with session.post(
+                f"{self.ollama_host}/api/generate",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=120)
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return self._limpar_resposta(data.get('response', '').strip())
+                logger.error(f"Erro {resp.status} ao consultar {agente}")
         except Exception as e:
             logger.error(f"Erro ao consultar {agente}: {e}")
         return f"O especialista '{agente}' não conseguiu responder no momento."
@@ -379,16 +407,16 @@ class Orchestrator:
     # ============================================
     async def _chamar_ollama(self, payload: Dict) -> Optional[Dict]:
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.ollama_host}/api/chat",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=180)
-                ) as resp:
-                    if resp.status != 200:
-                        logger.error(f"❌ HTTP {resp.status} ao chamar orquestrador")
-                        return None
-                    data = await resp.json()
+            session = self._get_http_session()
+            async with session.post(
+                f"{self.ollama_host}/api/chat",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=180)
+            ) as resp:
+                if resp.status != 200:
+                    logger.error(f"❌ HTTP {resp.status} ao chamar orquestrador")
+                    return None
+                data = await resp.json()
 
             message = data.get('message', {}) or {}
             tool_calls = message.get('tool_calls', []) or []
@@ -415,44 +443,95 @@ class Orchestrator:
                 args = {}
         return {"name": func.get('name'), "arguments": args}
 
+    @staticmethod
+    def _extract_balanced_brace(text: str, start: int) -> Optional[str]:
+        if start < 0 or start >= len(text) or text[start] != '{':
+            return None
+        depth = 0
+        for idx in range(start, len(text)):
+            ch = text[idx]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    return text[start:idx + 1]
+        return None
+
     def _extrair_tool_call_do_texto(self, content: str) -> Optional[Dict]:
+        if not content:
+            return None
         content_limpo = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL)
         if '<think>' in content_limpo:
             content_limpo = content_limpo.split('<think>')[0]
+        content_limpo = re.sub(r'</?tool_call>', '', content_limpo).strip()
 
-        match = re.search(r'<tool_call>\s*(\{.*?\})\s*</tool_call>', content_limpo, re.DOTALL)
-        if match:
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(content_limpo):
+            if ch not in '{[':
+                continue
             try:
-                d = json.loads(match.group(1))
-                return {"name": d.get("name"), "arguments": d.get("arguments", {})}
-            except Exception:
-                pass
+                obj, _ = decoder.raw_decode(content_limpo, idx)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("name"), str) and obj.get("name"):
+                args = obj.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except Exception:
+                        args = {}
+                return {"name": obj["name"], "arguments": args if isinstance(args, dict) else {}}
+            if (
+                isinstance(obj, list)
+                and obj
+                and isinstance(obj[0], dict)
+                and isinstance(obj[0].get("name"), str)
+                and obj[0].get("name")
+            ):
+                args = obj[0].get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except Exception:
+                        args = {}
+                return {"name": obj[0]["name"], "arguments": args if isinstance(args, dict) else {}}
 
-        match = re.search(
-            r'\{\s*"name"\s*:\s*"(\w+)"\s*,\s*"arguments"\s*:\s*(\{.*?\})\s*\}',
-            content_limpo, re.DOTALL
-        )
-        if match:
+        # Fallback resiliente para JSON com aspas internas não escapadas
+        for idx, ch in enumerate(content_limpo):
+            if ch != '{':
+                continue
+            block = self._extract_balanced_brace(content_limpo, idx)
+            if not block:
+                continue
+            name_m = re.search(r'"name"\s*:\s*"([^"]+)"', block)
+            args_m = re.search(r'"arguments"\s*:\s*\{', block)
+            if not name_m or not args_m:
+                continue
+            args_block = self._extract_balanced_brace(block, args_m.end() - 1)
+            if not args_block:
+                continue
             try:
-                return {"name": match.group(1), "arguments": json.loads(match.group(2))}
-            except Exception:
-                pass
-
-        match = re.search(
-            r'\[\s*\{\s*"name"\s*:\s*"(\w+)"\s*,\s*"arguments"\s*:\s*(\{.*?\})\s*\}\s*\]',
-            content_limpo, re.DOTALL
-        )
-        if match:
-            try:
-                return {"name": match.group(1), "arguments": json.loads(match.group(2))}
-            except Exception:
-                pass
+                args = json.loads(args_block)
+                if isinstance(args, dict):
+                    return {"name": name_m.group(1), "arguments": args}
+            except json.JSONDecodeError:
+                inner = args_block[1:-1]
+                recovered = {}
+                for kv in re.finditer(
+                    r'"([A-Za-z_]\w*)"\s*:\s*"(.*?)"(?=\s*(?:,\s*"[A-Za-z_]\w*"\s*:|\s*$))',
+                    inner,
+                    flags=re.DOTALL,
+                ):
+                    recovered[kv.group(1)] = kv.group(2)
+                if recovered:
+                    return {"name": name_m.group(1), "arguments": recovered}
 
         return None
 
     async def _sintetizar_resposta(self, pergunta: str, ferramenta: str, resultado: str) -> str:
         if ferramenta == 'responder_direto':
-            return resultado
+            return self._limpar_resposta(resultado)
 
         prompt = (
             "Você é um assistente útil. Com base nas informações abaixo, responda à pergunta "
@@ -469,18 +548,18 @@ class Orchestrator:
             "options": {"temperature": 0.4, "num_predict": 500}
         }
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.ollama_host}/api/generate",
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=120)
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        texto = data.get('response', '').strip()
-                        if texto:
-                            return texto
+            session = self._get_http_session()
+            async with session.post(
+                f"{self.ollama_host}/api/generate",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=120)
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    texto = self._limpar_resposta(data.get('response', '').strip())
+                    if texto:
+                        return texto
         except Exception as e:
             logger.error(f"Erro ao sintetizar: {e}")
 
-        return resultado
+        return self._limpar_resposta(resultado)

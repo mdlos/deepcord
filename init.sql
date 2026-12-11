@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS `users` (
     `last_ip` VARCHAR(45),
     `user_agent` TEXT,
     `auto_login_token` VARCHAR(255),
-    `token_expires` TIMESTAMP NULL DEFAULT NULL
+    `token_expires` TIMESTAMP NULL DEFAULT NULL,
+    `is_admin` BOOLEAN DEFAULT FALSE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 2. Tabela de Mensagens
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS `messages` (
     INDEX `idx_room` (`room_name`),
     INDEX `idx_from_user` (`from_user`),
     INDEX `idx_to_user` (`to_user`),
+    INDEX `idx_messages_room_id` (`room_name`, `id`),
+    INDEX `idx_messages_dm_users` (`from_user`, `to_user`, `id`),
     CONSTRAINT `fk_messages_from_user` FOREIGN KEY (`from_user`) REFERENCES `users` (`username`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -81,16 +84,54 @@ CREATE TABLE IF NOT EXISTS `security_logs` (
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- 7. Tabela de Eventos da Agenda
+CREATE TABLE IF NOT EXISTS `user_events` (
+    `id` VARCHAR(16) PRIMARY KEY,
+    `username` VARCHAR(50) NOT NULL,
+    `title` VARCHAR(120) NOT NULL,
+    `event_date` DATE NULL,
+    `event_time` TIME NULL,
+    `discipline` VARCHAR(60) NULL,
+    `description` TEXT,
+    `reminder` INT DEFAULT 0,
+    `done` BOOLEAN DEFAULT FALSE,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_events_user` (`username`),
+    CONSTRAINT `fk_user_events_user` FOREIGN KEY (`username`) REFERENCES `users` (`username`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 8. Tabela de Disciplinas
+CREATE TABLE IF NOT EXISTS `user_disciplines` (
+    `id` VARCHAR(16) PRIMARY KEY,
+    `username` VARCHAR(50) NOT NULL,
+    `name` VARCHAR(80) NOT NULL,
+    `professor` VARCHAR(80),
+    `color` VARCHAR(7) DEFAULT '#4facfe',
+    `schedule` VARCHAR(80),
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_disc_user` (`username`),
+    CONSTRAINT `fk_user_disciplines_user` FOREIGN KEY (`username`) REFERENCES `users` (`username`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 9. Tabela de Perfis de Usuário
+CREATE TABLE IF NOT EXISTS `user_profiles` (
+    `username` VARCHAR(50) PRIMARY KEY,
+    `display_name` VARCHAR(60),
+    `photo_base64` LONGTEXT,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_user_profiles_user` FOREIGN KEY (`username`) REFERENCES `users` (`username`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ========================================================
 -- INSERÇÃO DE DADOS INICIAIS
--- Nota: Os hashes SHA256 abaixo foram gerados para:
--- admin123 -> c7ad44cbad762a5da0a452f9e854fdc1e0e7a52a38015f23f3eab1d80b931dd4
--- demo123  -> 2e9d226a260f85ee9ee5f586a1df0b457b019b841e2a5370f1a92e105e192c73
+-- Hashes SHA-256 iniciais (migrados transparentemente para PBKDF2 no primeiro login):
+-- admin123 -> 240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9
+-- demo123  -> d3ad9315b7be5dd53b31a273b3b3aba5defe700808305aa16a3062b76658a791
 -- ========================================================
 
 -- Inserir usuário Admin
-INSERT IGNORE INTO `users` (`username`, `password_hash`, `email`, `full_name`)
-VALUES ('admin', 'c7ad44cbad762a5da0a452f9e854fdc1e0e7a52a38015f23f3eab1d80b931dd4', 'admin@chat.com', 'Administrador');
+INSERT IGNORE INTO `users` (`username`, `password_hash`, `email`, `full_name`, `is_admin`)
+VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'admin@chat.com', 'Administrador', TRUE);
 
 -- Criar Sala Geral
 INSERT IGNORE INTO `rooms` (`name`, `created_by`, `description`)
@@ -101,8 +142,8 @@ INSERT IGNORE INTO `room_members` (`room_id`, `username`, `role`)
 SELECT `id`, 'admin', 'admin' FROM `rooms` WHERE `name` = 'geral';
 
 -- Inserir usuário Demo
-INSERT IGNORE INTO `users` (`username`, `password_hash`, `email`, `full_name`)
-VALUES ('demo', '2e9d226a260f85ee9ee5f586a1df0b457b019b841e2a5370f1a92e105e192c73', 'demo@chat.com', 'Usuário Demo');
+INSERT IGNORE INTO `users` (`username`, `password_hash`, `email`, `full_name`, `is_admin`)
+VALUES ('demo', 'd3ad9315b7be5dd53b31a273b3b3aba5defe700808305aa16a3062b76658a791', 'demo@chat.com', 'Usuário Demo', FALSE);
 
 -- Adicionar Demo como Membro da Sala Geral
 INSERT IGNORE INTO `room_members` (`room_id`, `username`, `role`)
